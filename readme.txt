@@ -1,9 +1,9 @@
 === WALL ID Pay By Bank ===
-Contributors: dianne@corp.wallid.co
+Contributors: diana2008
 Requires at least: 5.0
 Requires PHP: 7.4
-Tested up to: 7.0
-Stable tag: 1.1.13
+Tested up to: 7.2
+Stable tag: 1.1.15
 Tags: woocommerce, open banking, pay by bank, checkout, payments
 License: GPL-3.0-or-later
 
@@ -84,6 +84,11 @@ This service is provided by Wallid:
 4. Order notes showing webhook status updates.
 
 == Changelog ==
+
+= 1.1.15 =
+* Added API endpoints to retrieve orders and prepare repeat purchases from paid orders.
+* Added product availability and stock checks when preparing a reorder.
+* Added German, Spanish and French translations.
 
 = 1.1.9 =
 * General fixes and stability improvements.

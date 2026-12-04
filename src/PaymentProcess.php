@@ -67,7 +67,8 @@ class PaymentProcess
 
         return array(
             'result' => 'success',
-            'redirect' => $url
+            'redirect' => $url,
+            'paymentId' => $paymentId
         );
     }
 

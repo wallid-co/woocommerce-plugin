@@ -129,7 +129,7 @@ class PaymentNotification
         $raw_body = file_get_contents('php://input');
 
         // Validate webhook signature
-        if (!self::validateWebhookSignature($raw_body, $terminal_secret)) {
+        if (!self::validateSignature($raw_body, $terminal_secret)) {
             wallid_log('Wallid webhook: Invalid signature', 'error');
             self::sendJsonError(401, 'Webhook validation failed', 'Invalid signature');
         }
@@ -233,20 +233,23 @@ class PaymentNotification
     }
 
     /**
-     * Validate webhook signature using HMAC SHA256
-     * 
-     * @param string $raw_body Raw request body
-     * @param string $terminal_secret Terminal secret for signature verification
+     * Validate HMAC SHA256 signature using the terminal secret.
+     *
+     * @param string      $raw_body         Raw request body used as HMAC payload
+     * @param string      $terminal_secret  Terminal secret for signature verification
+     * @param string|null $signature_header Optional explicit signature header value
      * @return bool True if signature is valid, false otherwise
      */
-    private static function validateWebhookSignature($raw_body, $terminal_secret)
+    public static function validateSignature($raw_body, $terminal_secret, $signature_header = null)
     {
-        $signature_header = '';
-
-        if (isset($_SERVER['HTTP_X_WALLID_SIGNATURE'])) {
-            $signature_header = sanitize_text_field(wp_unslash($_SERVER['HTTP_X_WALLID_SIGNATURE']));
-        } elseif (isset($_SERVER['HTTP_X_WEBHOOK_SIGNATURE'])) {
-            $signature_header = sanitize_text_field(wp_unslash($_SERVER['HTTP_X_WEBHOOK_SIGNATURE']));
+        if ($signature_header === null || $signature_header === '') {
+            if (isset($_SERVER['HTTP_X_WALLID_SIGNATURE'])) {
+                $signature_header = sanitize_text_field(wp_unslash($_SERVER['HTTP_X_WALLID_SIGNATURE']));
+            } elseif (isset($_SERVER['HTTP_X_WEBHOOK_SIGNATURE'])) {
+                $signature_header = sanitize_text_field(wp_unslash($_SERVER['HTTP_X_WEBHOOK_SIGNATURE']));
+            } else {
+                $signature_header = '';
+            }
         }
 
         if (empty($signature_header)) {
@@ -259,7 +262,7 @@ class PaymentNotification
             return false;
         }
 
-        $expected_signature = hash_hmac('sha256', $raw_body, $terminal_secret);
+        $expected_signature = hash_hmac('sha256', (string) $raw_body, $terminal_secret);
 
         if (!hash_equals($expected_signature, $signature_header)) {
             wallid_log('Wallid webhook: Signature mismatch', 'warning');

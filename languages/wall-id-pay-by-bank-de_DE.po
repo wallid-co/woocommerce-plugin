@@ -1,0 +1,91 @@
+# Copyright (C) 2026 Wallid
+# This file is distributed under the GPL v3 or later.
+msgid ""
+msgstr ""
+"Project-Id-Version: WALL ID Pay By Bank 1.1.13\n"
+"Report-Msgid-Bugs-To: https://wallid.co\n"
+"POT-Creation-Date: 2026-07-22 00:00+0000\n"
+"PO-Revision-Date: 2026-07-22 00:00+0000\n"
+"Last-Translator: Wallid\n"
+"Language-Team: German\n"
+"Language: de_DE\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Domain: wall-id-pay-by-bank\n"
+
+msgid "Wallid requires WooCommerce to be installed and active. You can download <a href=\"%s\" target=\"_blank\">WooCommerce</a> from here."
+msgstr "Wallid erfordert, dass WooCommerce installiert und aktiviert ist. Sie können <a href=\"%s\" target=\"_blank\">WooCommerce</a> hier herunterladen."
+
+msgid "Wallid Payment Gateway"
+msgstr "Wallid Zahlungsgateway"
+
+msgid "Enable/Disable"
+msgstr "Aktivieren/Deaktivieren"
+
+msgid "Enable Wallid Gateway"
+msgstr "Wallid-Gateway aktivieren"
+
+msgid "Title"
+msgstr "Titel"
+
+msgid "This is the title the customer sees during checkout."
+msgstr "Dies ist der Titel, den der Kunde beim Checkout sieht."
+
+msgid "Wallid: Pay by Bank"
+msgstr "Wallid: Per Bank bezahlen"
+
+msgid "Description"
+msgstr "Beschreibung"
+
+msgid "This is the description the customer sees during checkout."
+msgstr "Dies ist die Beschreibung, die der Kunde beim Checkout sieht."
+
+msgid "Pay securely with your bank app — no card needed"
+msgstr "Sicher mit Ihrer Banking-App bezahlen — keine Karte erforderlich"
+
+msgid "ID"
+msgstr "ID"
+
+msgid "Enter the ID here."
+msgstr "Geben Sie hier die ID ein."
+
+msgid "Secret"
+msgstr "Geheimschlüssel"
+
+msgid "Enter the Secret here."
+msgstr "Geben Sie hier den Geheimschlüssel ein."
+
+msgid "Invalid Terminal Secret Given"
+msgstr "Ungültiger Terminal-Geheimschlüssel angegeben"
+
+msgid "Invalid Terminal ID Given"
+msgstr "Ungültige Terminal-ID angegeben"
+
+msgid "Wallid"
+msgstr "Wallid"
+
+msgid "Fast instant bank to bank payments"
+msgstr "Schnelle Sofortzahlungen von Bank zu Bank"
+
+msgid "Proceed to pay"
+msgstr "Zur Zahlung fortfahren"
+
+msgid "Pay by bank"
+msgstr "Per Bank bezahlen"
+
+msgid "Pay instantly via online bank transfer - Supports most of the U.K banks"
+msgstr "Sofort per Online-Überweisung bezahlen – unterstützt die meisten britischen Banken"
+
+msgid "Pay instantly via online bank transfer"
+msgstr "Sofort per Online-Überweisung bezahlen"
+
+msgid "Total amount should be greater than 0.50."
+msgstr "Der Gesamtbetrag muss größer als 0,50 sein."
+
+msgid "Something went wrong. Please contact support."
+msgstr "Etwas ist schiefgelaufen. Bitte kontaktieren Sie den Support."
+
+msgid "Awaiting payment"
+msgstr "Zahlung ausstehend"

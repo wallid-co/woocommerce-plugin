@@ -1,0 +1,91 @@
+# Copyright (C) 2026 Wallid
+# This file is distributed under the GPL v3 or later.
+msgid ""
+msgstr ""
+"Project-Id-Version: WALL ID Pay By Bank 1.1.13\n"
+"Report-Msgid-Bugs-To: https://wallid.co\n"
+"POT-Creation-Date: 2026-07-22 00:00+0000\n"
+"PO-Revision-Date: 2026-07-22 00:00+0000\n"
+"Last-Translator: Wallid\n"
+"Language-Team: Spanish\n"
+"Language: es_ES\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Domain: wall-id-pay-by-bank\n"
+
+msgid "Wallid requires WooCommerce to be installed and active. You can download <a href=\"%s\" target=\"_blank\">WooCommerce</a> from here."
+msgstr "Wallid requiere que WooCommerce esté instalado y activo. Puede descargar <a href=\"%s\" target=\"_blank\">WooCommerce</a> desde aquí."
+
+msgid "Wallid Payment Gateway"
+msgstr "Pasarela de pago Wallid"
+
+msgid "Enable/Disable"
+msgstr "Activar/Desactivar"
+
+msgid "Enable Wallid Gateway"
+msgstr "Activar pasarela Wallid"
+
+msgid "Title"
+msgstr "Título"
+
+msgid "This is the title the customer sees during checkout."
+msgstr "Este es el título que el cliente ve durante el pago."
+
+msgid "Wallid: Pay by Bank"
+msgstr "Wallid: Pagar con el banco"
+
+msgid "Description"
+msgstr "Descripción"
+
+msgid "This is the description the customer sees during checkout."
+msgstr "Esta es la descripción que el cliente ve durante el pago."
+
+msgid "Pay securely with your bank app — no card needed"
+msgstr "Pague de forma segura con su app bancaria — no necesita tarjeta"
+
+msgid "ID"
+msgstr "ID"
+
+msgid "Enter the ID here."
+msgstr "Introduzca el ID aquí."
+
+msgid "Secret"
+msgstr "Secreto"
+
+msgid "Enter the Secret here."
+msgstr "Introduzca el secreto aquí."
+
+msgid "Invalid Terminal Secret Given"
+msgstr "Secreto de terminal no válido"
+
+msgid "Invalid Terminal ID Given"
+msgstr "ID de terminal no válido"
+
+msgid "Wallid"
+msgstr "Wallid"
+
+msgid "Fast instant bank to bank payments"
+msgstr "Pagos instantáneos rápidos de banco a banco"
+
+msgid "Proceed to pay"
+msgstr "Proceder al pago"
+
+msgid "Pay by bank"
+msgstr "Pagar con el banco"
+
+msgid "Pay instantly via online bank transfer - Supports most of the U.K banks"
+msgstr "Pague al instante mediante transferencia bancaria online: compatible con la mayoría de los bancos del Reino Unido"
+
+msgid "Pay instantly via online bank transfer"
+msgstr "Pague al instante mediante transferencia bancaria online"
+
+msgid "Total amount should be greater than 0.50."
+msgstr "El importe total debe ser superior a 0,50."
+
+msgid "Something went wrong. Please contact support."
+msgstr "Algo salió mal. Póngase en contacto con el soporte."
+
+msgid "Awaiting payment"
+msgstr "Esperando el pago"
