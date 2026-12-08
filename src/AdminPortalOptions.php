@@ -30,6 +30,12 @@ class AdminPortalOptions
                 'description' => 'This what description user sees during checkout.',
                 'default' => 'Pay securely with your bank app — no card needed',
             ),
+            'webmcp_preview' => array(
+                'title' => 'WebMCP preview',
+                'type' => 'checkbox',
+                'label' => 'Allow a browser assistant to read the checkout total and Wallid availability (staging preview)',
+                'default' => 'no',
+            ),
             'terminal_id' => array(
                 'title' => 'ID',
                 'type' => 'text',

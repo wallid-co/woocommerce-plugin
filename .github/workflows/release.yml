@@ -23,6 +23,7 @@ jobs:
             -x "*/.git/*" \
             -x "*/.idea/*" \
             -x "*/.github/*" \
+            -x "*/tests/*" \
             -x "*/.gitignore" \
             -x "*/README.md" \
             -x "*/composer.json"
