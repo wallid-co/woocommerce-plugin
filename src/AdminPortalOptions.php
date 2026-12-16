@@ -36,6 +36,12 @@ class AdminPortalOptions
                 'label' => 'Allow a browser assistant to read the checkout total and Wallid availability (staging preview)',
                 'default' => 'no',
             ),
+            'webmcp_orders' => array(
+                'title' => 'WebMCP orders',
+                'type' => 'checkbox',
+                'label' => 'Allow a browser assistant to submit WooCommerce orders with Wallid (requires WebMCP preview)',
+                'default' => 'no',
+            ),
             'terminal_id' => array(
                 'title' => 'ID',
                 'type' => 'text',

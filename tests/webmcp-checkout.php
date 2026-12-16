@@ -9,6 +9,8 @@ function check($value, $message) { if (!$value) { throw new RuntimeException($me
 $settings = [];
 $actions = [];
 $scripts = [];
+$inline = [];
+function wp_add_inline_script(...$args) { $GLOBALS['inline'][] = $args; }
 $checkout = true;
 $endpoint = false;
 function get_option($name, $default) { return $GLOBALS['settings']; }
@@ -33,4 +35,8 @@ $endpoint = false; WebMcpCheckout::enqueue(); check(count($scripts) === 1 && $sc
 $wc = (object) ['cart' => new class { public function get_total($context) { check($context === 'edit', 'raw total'); return '0.6'; } }];
 ob_start(); WebMcpCheckout::classic_snapshot(); $marker = ob_get_clean();
 check($marker === '<span hidden data-wallid-quote data-total="0.60" data-currency="GBP"></span>', 'only total and currency in classic fragment');
-echo "PHP: preview gates and classic quote OK\n";
+check(AdminPortalOptions::get()['webmcp_orders']['default'] === 'no' && !$inline, 'read-only stores must stay read-only');
+$settings['webmcp_orders'] = 'yes';
+WebMcpCheckout::enqueue();
+check($inline === [['wallid-webmcp-checkout', 'window.wallidWebMcpOrders = true;', 'before']], 'order tool must be opt-in');
+echo "PHP: preview gates, orders and classic quote OK\n";

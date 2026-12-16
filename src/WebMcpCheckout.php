@@ -24,9 +24,13 @@ final class WebMcpCheckout
             'wallid-webmcp-checkout',
             plugins_url('assets/js/wallid-webmcp.js', dirname(__DIR__) . '/wallid-commerce-gateway.php'),
             ['jquery'],
-            '1.1.16-beta.1',
+            '1.1.16-beta.2',
             true
         );
+        $settings = get_option('woocommerce_wallid_payment_settings', []);
+        if (($settings['webmcp_orders'] ?? 'no') === 'yes') {
+            wp_add_inline_script('wallid-webmcp-checkout', 'window.wallidWebMcpOrders = true;', 'before');
+        }
     }
 
     public static function classic_snapshot()

@@ -4,7 +4,7 @@ const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
 const script = require('node:path').join(__dirname, '../assets/js/wallid-webmcp.js');
 
-function page({ classic = false, https = true, supported = true, denied = false } = {}) {
+function page({ classic = false, https = true, supported = true, denied = false, orders = false } = {}) {
     const tools = [], events = {}, traces = [];
     const state = { method: true, ready: true, busy: false, block: !classic,
         totals: { total_price: '60', currency_minor_unit: 2, currency_code: 'GBP' },
@@ -15,8 +15,21 @@ function page({ classic = false, https = true, supported = true, denied = false 
         'wc/store/checkout': { isCalculating: () => state.busy },
         'wc/store/cart': { getCartTotals: () => state.totals, isCartDataStale: () => false },
     };
+    Object.assign(state, { active: 'wallid_payment', idle: true, submits: 0 });
+    data['wc/store/checkout'].isIdle = () => state.idle;
+    data['wc/store/payment'].getActivePaymentMethod = () => state.active;
+    const radio = { get checked() { return state.active === 'wallid_payment'; },
+        click() { state.active = 'wallid_payment'; state.onSelect?.(); } };
+    const button = { matches: () => state.disabled, click() { state.submits++; } };
+    const form = { matches: () => state.processing, querySelector(selector) {
+        if (selector.includes('wallid_payment')) return state.method ? radio : null;
+        if (selector === (classic ? '#place_order' : '.wc-block-components-checkout-place-order-button')) return button;
+        if (selector.includes(':invalid')) return state.invalid ? {} : null;
+        return null;
+    } };
     const document = { body: {}, querySelector(selector) {
         if (selector === '.wp-block-woocommerce-checkout') return state.block ? {} : null;
+        if (selector === (classic ? 'form.checkout' : 'form.wc-block-checkout__form')) return form;
         if (!classic) return null;
         if (selector.includes('data-wallid-quote')) return state.marker;
         if (selector.includes('payment_method')) return state.method ? {} : null;
@@ -26,9 +39,9 @@ function page({ classic = false, https = true, supported = true, denied = false 
         if (denied) return Promise.reject(new Error('permission denied'));
         tools.push(tool);
     } };
-    const window = { document, isSecureContext: https, wp: { data: { select: name => data[name] } },
+    const window = { document, isSecureContext: https, wallidWebMcpOrders: orders, wp: { data: { select: name => data[name] } },
         jQuery: () => ({ on(event, cb) { events[event.split('.')[0]] = cb; return this; } }) };
-    const context = vm.createContext({ window, document, console: { info: msg => traces.push(msg) } });
+    const context = vm.createContext({ window, document, setTimeout, console: { info: msg => traces.push(msg) } });
     const load = () => vm.runInContext(readFileSync(script, 'utf8'), context);
     load();
     return { state, load, tools, events, traces, data, read: async () => JSON.parse(JSON.stringify(await tools[0].execute({}))) };
@@ -61,4 +74,55 @@ test('classic quotes server fragments only after a successful refresh', async ()
 test('unsupported/HTTP/denied registrations do not affect checkout', async () => {
     assert.equal(page({ https: false }).tools.length, 0); assert.equal(page({ supported: false }).tools.length, 0);
     assert.equal(page({ denied: true }).tools.length, 0); await new Promise(resolve => setImmediate(resolve));
+});
+
+const expected = { expected_total: '0.60', currency: 'GBP' };
+test('order tool is opt-in, selects Wallid and only submits once', async () => {
+    const p = page({ orders: true });
+    p.load();
+    assert.equal(p.tools.length, 2);
+    const tool = p.tools[1];
+    assert.equal(tool.name, 'wallid_place_order');
+    assert.equal(tool.annotations.readOnlyHint, false);
+    p.state.active = 'cod';
+    const results = await Promise.all([tool.execute(expected), tool.execute(expected)]);
+    assert.equal(p.state.active, 'wallid_payment');
+    assert.equal(p.state.submits, 1);
+    assert.equal(results.filter(r => r.status === 'submitted').length, 1);
+    assert.equal((await tool.execute(expected)).status, 'already_submitted');
+    assert.equal(p.state.submits, 1);
+});
+test('blocks stale, invalid, unavailable and in-progress orders', async () => {
+    const p = page({ orders: true });
+    const place = p.tools[1].execute;
+    for (const input of [{}, { ...expected, currency: 'EUR' }, { ...expected, expected_total: '0.61' }]) {
+        assert.equal((await place(input)).status, 'quote_changed');
+    }
+    for (const change of [{busy:true}, {idle:false}, {method:false}, {invalid:true}, {disabled:true}]) {
+        const q = page({ orders: true });
+        Object.assign(q.state, change);
+        assert.notEqual((await q.tools[1].execute(expected)).status, 'submitted');
+        assert.equal(q.state.submits, 0);
+    }
+    p.state.active = 'cod';
+    p.state.onSelect = () => { p.state.totals.total_price = '70'; };
+    assert.equal((await place(expected)).status, 'quote_changed');
+    assert.equal(p.state.submits, 0);
+});
+test('classic waits for a successful refresh and respects the processing lock', async () => {
+    const p = page({ orders: true, classic: true });
+    const place = p.tools[1].execute;
+    assert.equal((await place(expected)).status, 'not_ready');
+    p.events.updated_checkout(null, { result: 'success' });
+    p.state.processing = true;
+    assert.equal((await place(expected)).status, 'not_ready');
+    p.state.processing = false;
+    assert.equal((await place(expected)).status, 'submitted');
+    assert.equal(p.state.submits, 1);
+});
+test('rejects totals below the gateway minimum without submitting', async () => {
+    const p = page({ orders: true });
+    p.state.totals.total_price = '49';
+    assert.equal((await p.tools[1].execute({ ...expected, expected_total: '0.49' })).status, 'below_minimum');
+    assert.equal(p.state.submits, 0);
 });
