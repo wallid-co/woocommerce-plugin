@@ -80,6 +80,28 @@ test('unsupported/HTTP/denied registrations do not affect checkout', async () =>
 });
 
 const expected = { expected_total: '0.60', currency: 'GBP' };
+test('guides authorized purchases only while Wallid orders are available', async () => {
+    for (const classic of [false, true]) {
+        const p = page({ orders: true, classic });
+        await new Promise(resolve => setImmediate(resolve));
+        if (classic) p.events.updated_checkout(null, { result: 'success' });
+        const info = await p.read();
+        assert.equal(info.next_action, 'wallid_place_order');
+        assert.equal(info.automatic_charge, false);
+        assert.equal(info.payment_authorization, 'customer_in_bank');
+        assert.match(info.instructions, /ask for confirmation/);
+        assert.match(info.instructions, /bank payment link/);
+        p.state.method = false;
+        assert.deepEqual(await p.read(), { available: false });
+    }
+    const p = page({ orders: true });
+    await new Promise(resolve => setImmediate(resolve));
+    p.state.totals.total_price = '49';
+    assert.equal((await p.read()).next_action, undefined);
+    p.state.totals.total_price = '60';
+    assert.equal((await p.tools[1].execute(expected)).status, 'submitted');
+    assert.equal((await p.read()).next_action, undefined);
+});
 function diagnosticPage(options = {}) {
     const fields = {}, history = [];
     fields.history = {

@@ -68,8 +68,8 @@
                 const result = await execute(...args);
                 update(() => {
                     // Whitelist only the public quote and outcome. Never echo input or errors.
-                    const { status, available, total, currency } = result;
-                    entry.textContent = label + JSON.stringify({ status, available, total, currency });
+                    const { status, available, total, currency, next_action } = result;
+                    entry.textContent = label + JSON.stringify({ status, available, total, currency, next_action });
                 });
                 return result;
             } catch (error) {
@@ -137,6 +137,20 @@
 
     let selecting = false;
     let submitted = false;
+    const belowMinimum = total => /^0(?:\.[0-4]\d*)?$/.test(total);
+
+    function checkoutInfo() {
+        const current = document.querySelector('.wp-block-woocommerce-checkout') ? readBlocks() : readClassic();
+        if (!current.available || tools[orderName].status !== 'Registered' ||
+            submitted || selecting || belowMinimum(current.total)) return current;
+        return {
+            ...current,
+            next_action: orderName,
+            payment_authorization: 'customer_in_bank',
+            automatic_charge: false,
+            instructions: 'If the customer authorized this order with Wallid, call wallid_place_order once with expected_total set to total and the same currency. Otherwise ask for confirmation. After submission, wait for the Wallid redirect and return the bank payment link from Wallid in chat when available. Only the customer authorizes payment in their bank.',
+        };
+    }
 
     function checkoutState(blocks, input) {
         const quote = blocks ? readBlocks() : readClassic();
@@ -144,7 +158,7 @@
         if (input?.expected_total !== quote.total || input?.currency !== quote.currency) {
             return { status: 'quote_changed', ...quote };
         }
-        if (/^0(?:\.[0-4]\d*)?$/.test(quote.total)) return { status: 'below_minimum' };
+        if (belowMinimum(quote.total)) return { status: 'below_minimum' };
 
         const form = document.querySelector(blocks ? 'form.wc-block-checkout__form' : 'form.checkout');
         if (!form || form.matches('.processing, [aria-busy="true"]')) return pending();
@@ -195,13 +209,14 @@
         window.wallidWebMcpRegistered = true;
         register({
             name: infoName,
-            description: 'Read the current WooCommerce checkout total including shipping and taxes and Wallid availability. If not_ready, wait for checkout to finish updating. Does not place an order or start a payment.',
+            description: 'Check the final WooCommerce total including shipping and taxes and Wallid availability. Read only. If not_ready, wait for checkout updates and read again.' +
+                (orders ? ' For an authorized Wallid purchase, use the returned next_action to submit the order and obtain a bank payment link. If authorization is unclear, ask the customer.' : ''),
             inputSchema: { type: 'object', properties: {}, additionalProperties: false },
             annotations: { readOnlyHint: true },
             execute: async function () {
                 // A fixed marker for staging acceptance: no amount, customer data or URLs in logs.
                 console.info('[Wallid WebMCP] wallid_checkout_info invoked');
-                return document.querySelector('.wp-block-woocommerce-checkout') ? readBlocks() : readClassic();
+                return checkoutInfo();
             },
         });
         window.jQuery?.(document.body)
@@ -210,7 +225,7 @@
         if (orders) {
             register({
                 name: orderName,
-                description: 'Only after the customer requests this purchase with Wallid, call wallid_checkout_info and pass its exact total and currency. Selects Wallid and submits the current WooCommerce order once. Keep the requested bank in the conversation. On quote_changed, review the new price with the customer. On not_ready, wait for checkout updates. On submitted, follow the automatic redirect to Wallid and use its tools to get the requested bank link for the customer. Never authorize payment or repeat a submitted order.',
+                description: 'Submit the confirmed WooCommerce order once with Wallid Pay by Bank to start a payment session. This creates an order without automatically charging the customer. Use only with customer authorization. Pass the exact total and currency from wallid_checkout_info. On quote_changed, confirm the new price. On not_ready, wait for checkout updates. On submitted, check for validation errors or follow the redirect to Wallid. Use Wallid tools to get the payment link for the requested bank and return it in chat. Never authorize payment or repeat a submitted order.',
                 inputSchema: {
                     type: 'object',
                     properties: {
