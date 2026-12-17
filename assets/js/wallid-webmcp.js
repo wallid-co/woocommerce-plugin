@@ -139,6 +139,9 @@
     let submitted = false;
     const belowMinimum = total => /^0(?:\.[0-4]\d*)?$/.test(total);
 
+    const orderGuidance = 'Use the customer’s existing instructions in this conversation. If they already authorized this order and the current items, total and Wallid payment method are within that authorization, proceed without asking for the same confirmation again. Ask only for missing authorization or material changes.';
+    const linkGuidance = 'Wait for WooCommerce validation or the redirect to Wallid. Never resubmit. On Wallid, use the requested bank if specified and return the bank payment link provided by Wallid in chat. If bank selection is still needed, return the customer-facing Wallid payment link if available. Report errors or a missing link accurately. Only the customer authorizes payment in their bank.';
+
     function checkoutInfo() {
         const current = document.querySelector('.wp-block-woocommerce-checkout') ? readBlocks() : readClassic();
         if (!current.available || tools[orderName].status !== 'Registered' ||
@@ -146,9 +149,11 @@
         return {
             ...current,
             next_action: orderName,
+            next_action_args: { expected_total: current.total, currency: current.currency },
+            return_payment_link_in_chat: true,
             payment_authorization: 'customer_in_bank',
             automatic_charge: false,
-            instructions: 'If the customer authorized this order with Wallid, call wallid_place_order once with expected_total set to total and the same currency. Otherwise ask for confirmation. After submission, wait for the Wallid redirect and return the bank payment link from Wallid in chat when available. Only the customer authorizes payment in their bank.',
+            instructions: orderGuidance + ' For an authorized order, call wallid_place_order once with next_action_args. ' + linkGuidance,
         };
     }
 
@@ -199,7 +204,7 @@
             submitted = true;
             console.info('[Wallid WebMCP] wallid_place_order invoked');
             state.button.click();
-            return { status: 'submitted', next: 'Wait for Wallid navigation or WooCommerce validation. Do not resubmit.' };
+            return { status: 'submitted', next: linkGuidance };
         } finally {
             selecting = false;
         }
@@ -210,7 +215,7 @@
         register({
             name: infoName,
             description: 'Check the final WooCommerce total including shipping and taxes and Wallid availability. Read only. If not_ready, wait for checkout updates and read again.' +
-                (orders ? ' For an authorized Wallid purchase, use the returned next_action to submit the order and obtain a bank payment link. If authorization is unclear, ask the customer.' : ''),
+                (orders ? ' When next_action is present, use next_action_args to place an authorized order and return the payment link in chat. ' + orderGuidance : ''),
             inputSchema: { type: 'object', properties: {}, additionalProperties: false },
             annotations: { readOnlyHint: true },
             execute: async function () {
@@ -225,7 +230,8 @@
         if (orders) {
             register({
                 name: orderName,
-                description: 'Submit the confirmed WooCommerce order once with Wallid Pay by Bank to start a payment session. This creates an order without automatically charging the customer. Use only with customer authorization. Pass the exact total and currency from wallid_checkout_info. On quote_changed, confirm the new price. On not_ready, wait for checkout updates. On submitted, check for validation errors or follow the redirect to Wallid. Use Wallid tools to get the payment link for the requested bank and return it in chat. Never authorize payment or repeat a submitted order.',
+                description: 'Place the WooCommerce order once with Wallid Pay by Bank to start a payment session without automatically charging the customer. ' +
+                    orderGuidance + ' Use next_action_args from wallid_checkout_info. On quote_changed, verify the new price with the customer. On not_ready, wait for updates and read the quote again. On submitted: ' + linkGuidance,
                 inputSchema: {
                     type: 'object',
                     properties: {

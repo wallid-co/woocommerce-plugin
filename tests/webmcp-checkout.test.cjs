@@ -89,7 +89,13 @@ test('guides authorized purchases only while Wallid orders are available', async
         assert.equal(info.next_action, 'wallid_place_order');
         assert.equal(info.automatic_charge, false);
         assert.equal(info.payment_authorization, 'customer_in_bank');
-        assert.match(info.instructions, /ask for confirmation/);
+        assert.deepEqual(info.next_action_args, expected);
+        assert.equal(info.return_payment_link_in_chat, true);
+        for (const text of [info.instructions, ...p.tools.map(tool => tool.description)]) {
+            assert.match(text, /already authorized/);
+            assert.match(text, /without asking for the same confirmation again/);
+            assert.match(text, /payment link.*in chat/);
+        }
         assert.match(info.instructions, /bank payment link/);
         p.state.method = false;
         assert.deepEqual(await p.read(), { available: false });
@@ -99,7 +105,10 @@ test('guides authorized purchases only while Wallid orders are available', async
     p.state.totals.total_price = '49';
     assert.equal((await p.read()).next_action, undefined);
     p.state.totals.total_price = '60';
-    assert.equal((await p.tools[1].execute(expected)).status, 'submitted');
+    const result = await p.tools[1].execute((await p.read()).next_action_args);
+    assert.equal(result.status, 'submitted');
+    assert.match(result.next, /Never resubmit/);
+    assert.match(result.next, /bank payment link provided by Wallid in chat/);
     assert.equal((await p.read()).next_action, undefined);
 });
 function diagnosticPage(options = {}) {

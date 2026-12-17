@@ -4,7 +4,7 @@ namespace WallidCommerceGateway;
 
 final class WebMcpCheckout
 {
-    private const VERSION = '1.1.16-beta.4';
+    private const VERSION = '1.1.16-beta.5';
 
     public static function init()
     {
