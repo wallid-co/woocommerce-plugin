@@ -28,7 +28,9 @@ License: `GPL-3.0-or-later`
 
 ## WebMCP staging preview
 
-`1.1.16-beta.2` keeps `wallid_checkout_info()` read-only. To also expose `wallid_place_order`, enable both **WebMCP preview** and **WebMCP orders** in the gateway settings. Existing preview installations keep read-only access until orders are explicitly enabled.
+`1.1.16-beta.3` keeps `wallid_checkout_info()` read-only. To also expose `wallid_place_order`, enable both **WebMCP preview** and **WebMCP orders** in the gateway settings. Existing preview installations keep read-only access until orders are explicitly enabled.
+
+On staging, enable **WebMCP diagnostics** with **WebMCP preview**. Reload checkout and expand **Wallid WebMCP** at the bottom left. All visitors, including guests, see their own registration state and last eight calls. Counters reset on navigation. A registered tool may still be unavailable to a particular assistant. Manual tests also count. No calls are initiated by the panel.
 
 After the customer requests a purchase, complete the usual fields and call `wallid_checkout_info`. Pass its exact total and currency to `wallid_place_order`, for example `{"expected_total":"0.50","currency":"GBP"}`. The tool selects Wallid and triggers the native checkout. This can create a real order and payment session. It does not authorize payment. Keep the requested bank in the conversation for the payment page.
 

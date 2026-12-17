@@ -1,0 +1,52 @@
+body:has(#wallid-diagnostics)::after { content: ""; display: block; height: 72px; }
+#wallid-diagnostics {
+    position: fixed;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: 12px;
+    z-index: 99980;
+    box-sizing: border-box;
+    max-width: calc(100vw - 24px);
+    margin: 0;
+    background: #142035;
+    color: #f7faff;
+    font: 13px/1.45 system-ui, sans-serif;
+    text-align: left;
+    border-radius: 12px;
+    box-shadow: 0 4px 18px #09193240;
+}
+#wallid-diagnostics summary {
+    padding: 11px 14px;
+    font-weight: 650;
+    cursor: pointer;
+    list-style: inside disclosure-closed;
+}
+#wallid-diagnostics[open] summary { list-style-type: disclosure-open; }
+#wallid-diagnostics summary span { color: #8de8d0; margin-left: 6px; }
+#wallid-diagnostics[data-alert] summary span { color: #ffd191; }
+#wallid-diagnostics > div {
+    width: 350px;
+    max-width: 100%;
+    box-sizing: border-box;
+    max-height: 60vh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0 14px 14px;
+}
+#wallid-diagnostics section {
+    border-top: 1px solid #435168;
+    padding: 8px 0;
+    display: grid;
+}
+#wallid-diagnostics strong { font: 600 13px/1.6 monospace; }
+#wallid-diagnostics small { color: #c4d2e6; font-size: 12px; }
+#wallid-diagnostics p { margin: 8px 0; font-size: inherit; }
+#wallid-diagnostics ol { padding: 0; margin: 0; list-style: none; }
+#wallid-diagnostics li {
+    padding: 6px 8px;
+    margin-bottom: 6px;
+    background: #23334d;
+    border-radius: 6px;
+    font: 12px/1.5 monospace;
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}

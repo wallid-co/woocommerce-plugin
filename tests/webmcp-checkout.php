@@ -24,6 +24,8 @@ function wc_get_price_decimals() { return 2; }
 function wc_format_decimal($total, $places) { return number_format($total, $places, '.', ''); }
 function get_woocommerce_currency() { return 'GBP'; }
 function esc_attr($value) { return htmlspecialchars($value, ENT_QUOTES); }
+function esc_html($value) { return htmlspecialchars($value, ENT_QUOTES); }
+function wp_enqueue_style(...$args) { $GLOBALS['styles'][] = $args; }
 
 check(AdminPortalOptions::get()['webmcp_preview']['default'] === 'no', 'setting must default off');
 WebMcpCheckout::init(); check(!$actions, 'no hooks when disabled');
@@ -39,4 +41,12 @@ check(AdminPortalOptions::get()['webmcp_orders']['default'] === 'no' && !$inline
 $settings['webmcp_orders'] = 'yes';
 WebMcpCheckout::enqueue();
 check($inline === [['wallid-webmcp-checkout', 'window.wallidWebMcpOrders = true;', 'before']], 'order tool must be opt-in');
-echo "PHP: preview gates, orders and classic quote OK\n";
+check(AdminPortalOptions::get()['webmcp_diagnostics']['default'] === 'no' && !isset($actions['wp_footer']), 'diagnostics must be opt-in');
+$settings['webmcp_diagnostics'] = 'yes';
+$endpoint = true; WebMcpCheckout::enqueue();
+check(!isset($actions['wp_footer']), 'no panel on order endpoint');
+$endpoint = false; WebMcpCheckout::enqueue();
+ob_start(); call_user_func($actions['wp_footer']); $panel = ob_get_clean();
+check(strpos($panel, 'wallid-diagnostics') !== false && strpos($panel, 'wallid_place_order') !== false, 'diagnostic markup');
+check($styles[0][1] === 'assets/css/webmcp-diagnostics.css', 'diagnostic styles');
+echo "PHP: preview gates, diagnostics, orders and classic quote OK\n";

@@ -1,9 +1,101 @@
 (function () {
     'use strict';
 
-    if (!window.isSecureContext || window.wallidWebMcpRegistered) return;
-    const context = document.modelContext || window.navigator?.modelContext;
-    if (typeof context?.registerTool !== 'function') return;
+    if (window.wallidWebMcpRegistered) return;
+    const panel = document.getElementById?.('wallid-diagnostics');
+    const orders = window.wallidWebMcpOrders === true && window.top === window.self;
+    const infoName = 'wallid_checkout_info';
+    const orderName = 'wallid_place_order';
+    const tools = {
+        [infoName]: { status: 'Not registered', calls: 0 },
+        [orderName]: { status: orders ? 'Not registered' : 'Disabled', calls: 0 },
+    };
+    let api = 'WebMCP API unavailable';
+    let context;
+    try {
+        if (!window.isSecureContext) api = 'HTTPS required';
+        else if (typeof document.modelContext?.registerTool === 'function') {
+            context = document.modelContext;
+            api = 'document.modelContext';
+        } else if (typeof window.navigator?.modelContext?.registerTool === 'function') {
+            context = window.navigator.modelContext;
+            api = 'navigator.modelContext';
+        }
+    } catch (_) {
+        api = 'WebMCP API access denied';
+    }
+
+    function render() {
+        if (!panel) return;
+        const set = (key, value) => {
+            panel.querySelector('[data-state="' + key + '"]').textContent = value;
+        };
+        const expected = orders ? 2 : 1;
+        const registered = Object.values(tools).filter(tool => tool.status === 'Registered').length;
+        const calls = tools[infoName].calls + tools[orderName].calls;
+        panel.toggleAttribute('data-alert', registered !== expected);
+        set('summary', context ? registered + '/' + expected + ' ready · ' + calls + ' calls' : api);
+        set('api', context ? 'API · ' + api : api);
+        for (const [name, tool] of Object.entries(tools)) {
+            set(name, tool.status + ' · ' + tool.calls + ' calls');
+        }
+        set('calls', calls ? 'Recent calls' : 'No calls on this page.');
+    }
+
+    // Diagnostics are optional. A missing or removed panel must never affect checkout.
+    function update(action) {
+        if (!panel) return;
+        try {
+            action?.();
+            render();
+        } catch (_) { /* A theme may replace the footer. */ }
+    }
+
+    function observe(tool) {
+        const execute = tool.execute;
+        tool.execute = async function (...args) {
+            let entry;
+            const label = new Date().toLocaleTimeString() + ' · ' + tool.name + '\n';
+            update(() => {
+                tools[tool.name].calls++;
+                const list = panel.querySelector('[data-state="history"]');
+                entry = document.createElement('li');
+                entry.textContent = label + 'Running';
+                list.prepend(entry);
+                if (list.childElementCount > 8) list.lastElementChild.remove();
+            });
+            try {
+                const result = await execute(...args);
+                update(() => {
+                    // Whitelist only the public quote and outcome. Never echo input or errors.
+                    const { status, available, total, currency } = result;
+                    entry.textContent = label + JSON.stringify({ status, available, total, currency });
+                });
+                return result;
+            } catch (error) {
+                update(() => { entry.textContent = label + 'Execution failed'; });
+                throw error;
+            }
+        };
+    }
+
+    function register(tool) {
+        const state = tools[tool.name];
+        const status = value => { state.status = value; update(); };
+        status('Registering');
+        try {
+            if (panel) observe(tool);
+            Promise.resolve(context.registerTool(tool)).then(
+                () => status('Registered'),
+                () => status('Registration rejected')
+            );
+        } catch (_) {
+            status('Registration failed');
+        }
+    }
+
+    update();
+    if (!context) return;
 
     const pending = () => ({ status: 'not_ready' });
     const quote = (total, currency) =>
@@ -101,8 +193,8 @@
 
     try {
         window.wallidWebMcpRegistered = true;
-        const registration = context.registerTool({
-            name: 'wallid_checkout_info',
+        register({
+            name: infoName,
             description: 'Read the current WooCommerce checkout total including shipping and taxes and Wallid availability. If not_ready, wait for checkout to finish updating. Does not place an order or start a payment.',
             inputSchema: { type: 'object', properties: {}, additionalProperties: false },
             annotations: { readOnlyHint: true },
@@ -112,13 +204,12 @@
                 return document.querySelector('.wp-block-woocommerce-checkout') ? readBlocks() : readClassic();
             },
         });
-        Promise.resolve(registration).catch(() => { /* The browser may deny registration. */ });
-        window.jQuery(document.body)
+        window.jQuery?.(document.body)
             .on('update_checkout.wallidWebMcp', () => { classicReady = false; })
             .on('updated_checkout.wallidWebMcp', (_, response) => { classicReady = response?.result === 'success'; });
-        if (window.wallidWebMcpOrders === true && window.top === window.self) {
-            const orderTool = context.registerTool({
-                name: 'wallid_place_order',
+        if (orders) {
+            register({
+                name: orderName,
                 description: 'Only after the customer requests this purchase with Wallid, call wallid_checkout_info and pass its exact total and currency. Selects Wallid and submits the current WooCommerce order once. Keep the requested bank in the conversation. On quote_changed, review the new price with the customer. On not_ready, wait for checkout updates. On submitted, follow the automatic redirect to Wallid and use its tools to get the requested bank link for the customer. Never authorize payment or repeat a submitted order.',
                 inputSchema: {
                     type: 'object',
@@ -132,7 +223,6 @@
                 annotations: { readOnlyHint: false },
                 execute: placeOrder,
             });
-            Promise.resolve(orderTool).catch(() => { /* Keep the native checkout available. */ });
         }
     } catch (_) {
         // Policy or an unsupported implementation must never interrupt regular checkout.

@@ -4,7 +4,7 @@ const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
 const script = require('node:path').join(__dirname, '../assets/js/wallid-webmcp.js');
 
-function page({ classic = false, https = true, supported = true, denied = false, orders = false } = {}) {
+function page({ classic = false, https = true, supported = true, denied = false, orders = false, panel, failInfo = false } = {}) {
     const tools = [], events = {}, traces = [];
     const state = { method: true, ready: true, busy: false, block: !classic,
         totals: { total_price: '60', currency_minor_unit: 2, currency_code: 'GBP' },
@@ -35,7 +35,10 @@ function page({ classic = false, https = true, supported = true, denied = false,
         if (selector.includes('payment_method')) return state.method ? {} : null;
         return selector === 'form.checkout' ? {} : null;
     } };
+    document.getElementById = () => panel;
+    document.createElement = () => ({});
     if (supported) document.modelContext = { registerTool(tool) {
+        if (failInfo && tool.name === 'wallid_checkout_info') throw new Error('registration failed');
         if (denied) return Promise.reject(new Error('permission denied'));
         tools.push(tool);
     } };
@@ -77,6 +80,48 @@ test('unsupported/HTTP/denied registrations do not affect checkout', async () =>
 });
 
 const expected = { expected_total: '0.60', currency: 'GBP' };
+function diagnosticPage(options = {}) {
+    const fields = {}, history = [];
+    fields.history = {
+        prepend(entry) { history.unshift(entry); },
+        get childElementCount() { return history.length; },
+        get lastElementChild() { return { remove() { history.pop(); } }; },
+    };
+    const panel = {
+        toggleAttribute() {},
+        querySelector(selector) { return fields[selector.split('"')[1]] ??= {}; },
+    };
+    return { ...page({ panel, ...options }), fields, history, panel };
+}
+test('diagnoses insecure, unsupported, denied and partially registered tools independently', async () => {
+    assert.match(diagnosticPage({ https: false }).fields.api.textContent, /HTTPS/);
+    assert.match(diagnosticPage({ supported: false }).fields.api.textContent, /unavailable/);
+    const denied = diagnosticPage({ denied: true });
+    const partial = diagnosticPage({ orders: true, failInfo: true });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(denied.fields.wallid_checkout_info.textContent, /rejected/);
+    assert.match(denied.fields.wallid_place_order.textContent, /Disabled/);
+    assert.match(partial.fields.wallid_checkout_info.textContent, /failed/);
+    assert.match(partial.fields.wallid_place_order.textContent, /Registered/);
+    assert.match(partial.fields.summary.textContent, /1\/2 ready/);
+});
+test('tracks results without initiating calls, leaking inputs or breaking submission', async () => {
+    const p = diagnosticPage({ orders: true });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(p.fields.summary.textContent, /2\/2 ready · 0 calls/);
+    for (let i = 0; i < 10; i++) await p.read();
+    assert.equal(p.history.length, 8);
+    assert.match(p.history[0].textContent, /"total":"0.60"/);
+    await p.tools[1].execute({ ...expected, expected_total: 'private-input' });
+    assert.match(p.history[0].textContent, /quote_changed/);
+    assert.doesNotMatch(p.history[0].textContent, /private-input/);
+    assert.equal(p.state.submits, 0);
+    assert.equal((await p.tools[1].execute(expected)).status, 'submitted');
+    assert.match(p.history[0].textContent, /submitted/);
+    assert.equal(p.state.submits, 1);
+    p.panel.querySelector = () => null;
+    assert.equal((await p.read()).total, '0.60');
+});
 test('order tool is opt-in, selects Wallid and only submits once', async () => {
     const p = page({ orders: true });
     p.load();
