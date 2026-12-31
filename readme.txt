@@ -1,9 +1,9 @@
 === WALL ID Pay By Bank ===
-Contributors: diana2008
+Contributors: diana2008, dmitriikogai
 Requires at least: 5.0
 Requires PHP: 7.4
 Tested up to: 7.2
-Stable tag: 1.1.15
+Stable tag: 1.1.16
 Tags: woocommerce, open banking, pay by bank, checkout, payments
 License: GPL-3.0-or-later
 
@@ -84,6 +84,10 @@ This service is provided by Wallid:
 4. Order notes showing webhook status updates.
 
 == Changelog ==
+
+= 1.1.16 =
+* Show age verification results in order details and let merchants filter orders by result in the WooCommerce HPOS orders screen.
+* Send the plugin version when creating a Wallid payment.
 
 = 1.1.15 =
 * Added API endpoints to retrieve orders and prepare repeat purchases from paid orders.

@@ -175,6 +175,19 @@ class PaymentNotification
             self::sendJsonError(400, 'Bad request', 'Payment ID mismatch');
         }
 
+        // Only an explicit check result updates the order's historical label.
+        // An omitted/empty status means no check and must not erase old results.
+        $age_status = $data['age_verification_status'] ?? '';
+        if (in_array($age_status, ['approved', 'not_approved', 'not_verified'], true)) {
+            $order->update_meta_data('_wallid_age_verification_status', $age_status);
+            if (isset($data['age_verification_result']) && is_string($data['age_verification_result'])) {
+                $order->update_meta_data('_wallid_age_verification_result', $data['age_verification_result']);
+            } else {
+                $order->delete_meta_data('_wallid_age_verification_result');
+            }
+            $order->save_meta_data();
+        }
+
         wallid_log('Wallid webhook: Received — status=' . $status . ', order_id=' . $order_number, 'debug');
 
         $order->add_order_note("WALLID: Order found, processing the webhook with status " . $status, 0);
