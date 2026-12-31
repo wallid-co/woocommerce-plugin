@@ -1,5 +1,5 @@
 === WALL ID Pay By Bank ===
-Contributors: diana2008
+Contributors: diana2008, dmitriikogai
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 7.2
@@ -94,6 +94,10 @@ This service is provided by Wallid:
 = 1.2.0 =
 * Support UCP payment links and opt-in WebMCP checkout.
 * Tighten signed order requests and remove diagnostic output.
+
+= 1.1.16 =
+* Show age verification results in order details and let merchants filter orders by result in the WooCommerce HPOS orders screen.
+* Send the plugin version when creating a Wallid payment.
 
 = 1.1.15 =
 * Added API endpoints to retrieve orders and prepare repeat purchases from paid orders.

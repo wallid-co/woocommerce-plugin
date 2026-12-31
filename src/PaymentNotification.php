@@ -185,6 +185,20 @@ class PaymentNotification
             && ($order->get_payment_method() !== '' || $stored_payment_id === '' || $webhook_payment_id === '')) {
             self::sendJsonError(400, 'Bad request', 'Unexpected payment method');
         }
+
+        // Only an explicit check result updates the order's historical label.
+        // An omitted/empty status means no check and must not erase old results.
+        $age_status = $data['age_verification_status'] ?? '';
+        if (in_array($age_status, ['approved', 'not_approved', 'not_verified'], true)) {
+            $order->update_meta_data('_wallid_age_verification_status', $age_status);
+            if (isset($data['age_verification_result']) && is_string($data['age_verification_result'])) {
+                $order->update_meta_data('_wallid_age_verification_result', $data['age_verification_result']);
+            } else {
+                $order->delete_meta_data('_wallid_age_verification_result');
+            }
+            $order->save_meta_data();
+        }
+
         if ($order->is_paid()) {
             self::sendJsonResponse(200, ['message' => 'Payment already completed']);
         }

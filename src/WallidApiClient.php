@@ -45,7 +45,9 @@ class WallidApiClient
         ];
 
         // Public endpoint - authentication via shopId in payload
-        $response = $this->makeRequest('POST', '/api/payment/public/v1/pay/create', $payload, true);
+        $response = $this->makeRequest('POST', '/api/payment/public/v1/pay/create', $payload, true, [
+            'X-WooCommerce-Plugin-Version' => '1.2.0',
+        ]);
 
         if ($response === false) {
             return false;
@@ -131,15 +133,16 @@ class WallidApiClient
      * @param string $endpoint API endpoint
      * @param array|null $data Request payload for POST requests
      * @param bool $isPublic Whether this is a public endpoint (no auth headers needed)
+     * @param array $additionalHeaders Additional headers for this request
      * @return array|false Decoded JSON response or false on failure
      */
-    private function makeRequest($method, $endpoint, $data = null, $isPublic = false)
+    private function makeRequest($method, $endpoint, $data = null, $isPublic = false, $additionalHeaders = [])
     {
         $url = $this->api_base_url . $endpoint;
 
-        $headers = [
+        $headers = array_merge([
             'Content-Type' => 'application/json',
-        ];
+        ], $additionalHeaders);
 
         // Add authentication headers only for non-public endpoints.
         if (!$isPublic) {
