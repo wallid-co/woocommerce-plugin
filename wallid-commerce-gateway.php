@@ -3,8 +3,8 @@
  * Plugin Name:       WALL ID Pay By Bank
  * Plugin URI:        https://wallid.co
  * Description:       Wallid enables merchants to accept account-to-account payments in WooCommerce using Open Banking.
- * Version:           1.1.16-beta.5
- * Requires at least: 5.0
+ * Version:           1.2.0
+ * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            Wallid
  * Text Domain:       wall-id-pay-by-bank
@@ -54,6 +54,8 @@ function woocommerce_gateway_wallid_init()
     require_once $plugin_path . 'src/WallidPaymentGateway.php';
     require_once $plugin_path . 'src/WebMcpCheckout.php';
     \WallidCommerceGateway\WebMcpCheckout::init();
+    require_once $plugin_path . 'src/UcpPaymentLink.php';
+    add_filter('rest_post_dispatch', [\WallidCommerceGateway\UcpPaymentLink::class, 'filter'], 10, 3);
     require_once $plugin_path . 'src/ReorderApi.php';
     \WallidCommerceGateway\ReorderApi::init();
 

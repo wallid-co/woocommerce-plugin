@@ -58,6 +58,28 @@ final class WallidPaymentGateway extends WC_Payment_Gateway
         AdminPortalUI::get($this->generate_settings_html([], false));
     }
 
+    // Never round-trip the saved secret through the administrator's browser.
+    public function generate_password_html($key, $data)
+    {
+        if ($key !== 'terminal_secret') {
+            return parent::generate_password_html($key, $data);
+        }
+        $saved = $this->settings;
+        try {
+            $this->settings[$key] = '';
+            $data['custom_attributes']['autocomplete'] = 'new-password';
+            return parent::generate_password_html($key, $data);
+        } finally {
+            $this->settings = $saved;
+        }
+    }
+
+    public function validate_terminal_secret_field($key, $value)
+    {
+        $value = is_string($value) ? $this->validate_password_field($key, $value) : '';
+        return $value === '' ? $this->get_option($key, '') : $value;
+    }
+
     public function process_admin_options()
     {
         parent::process_admin_options();

@@ -44,8 +44,6 @@ class WallidApiClient
             'paymentType' => 'WOOCOMMERCE',
         ];
 
-        wallid_log('Wallid API: Creating payment — order=' . $orderId . ', total=' . $total . ' ' . $currency, 'debug');
-
         // Public endpoint - authentication via shopId in payload
         $response = $this->makeRequest('POST', '/api/payment/public/v1/pay/create', $payload, true);
 
@@ -53,41 +51,15 @@ class WallidApiClient
             return false;
         }
 
-        // Handle response: on success returns only paymentId (string), on failure returns error
-        $paymentId = null;
-        
-        // Check for error response format: { "errors": [...] }
-        if (is_array($response) && isset($response['errors']) && is_array($response['errors'])) {
-            $errorDetails = [];
-            foreach ($response['errors'] as $error) {
-                $errorDetails[] = isset($error['detail']) ? $error['detail'] : (isset($error['title']) ? $error['title'] : 'Unknown error');
-            }
-            $errorMsg = implode(', ', $errorDetails);
-            wallid_log('Wallid API Error: ' . $errorMsg, 'error');
+        if (is_array($response) && (isset($response['errors']) || isset($response['error']))) {
+            wallid_log('Wallid rejected payment creation.');
             return false;
         }
-        
-        // Check if response is a string (paymentId directly)
-        if (is_string($response)) {
-            $paymentId = $response;
-        }
-        // Check if response is an array/object with paymentId field
-        elseif (is_array($response) && isset($response['paymentId'])) {
-            $paymentId = $response['paymentId'];
-        }
-        // If response has error fields, it's a failure
-        elseif (is_array($response) && (isset($response['error']) || isset($response['message']) || isset($response['code']))) {
-            $errorMsg = isset($response['error']) ? $response['error'] : (isset($response['message']) ? $response['message'] : 'Unknown error');
-            wallid_log('Wallid API Error: ' . $errorMsg, 'error');
+        $paymentId = is_array($response) ? ($response['paymentId'] ?? null) : $response;
+        if (!is_string($paymentId) || !preg_match('/^[a-zA-Z0-9_-]+$/D', $paymentId)) {
+            wallid_log('Invalid payment identifier returned by Wallid.');
             return false;
         }
-        
-        if (!$paymentId || !is_string($paymentId)) {
-            wallid_log('Wallid API Error: paymentId not found or invalid in response', 'error');
-            return false;
-        }
-
-        wallid_log('Wallid API: Payment created — order=' . $orderId . ', paymentId=' . $paymentId, 'debug');
 
         // Build redirect URL with base64 encoded payment data
         $finalUrl = $this->buildPaymentRedirectUrl($payRedirectUrl ?: $this->api_base_url, $paymentId);
@@ -165,8 +137,6 @@ class WallidApiClient
     {
         $url = $this->api_base_url . $endpoint;
 
-        wallid_log('Wallid API: ' . $method . ' ' . $endpoint, 'debug');
-
         $headers = [
             'Content-Type' => 'application/json',
         ];
@@ -181,6 +151,7 @@ class WallidApiClient
             'headers' => $headers,
             'timeout' => 30,
             'sslverify' => true,
+            'redirection' => 0,
         ];
 
         if ($data !== null) {
@@ -197,7 +168,7 @@ class WallidApiClient
         }
 
         if (is_wp_error($response)) {
-            wallid_log('Wallid API Error: ' . $response->get_error_message(), 'error');
+            wallid_log('Wallid API request failed.', 'error');
             return false;
         }
 
@@ -205,20 +176,7 @@ class WallidApiClient
         $response = wp_remote_retrieve_body($response);
 
         if ($httpCode < 200 || $httpCode >= 300) {
-            // Log only HTTP code and sanitized error message, not full response
-            $errorMessage = 'HTTP ' . $httpCode;
-            $decoded_response = json_decode($response, true);
-            if (is_array($decoded_response) && isset($decoded_response['errors'])) {
-                $errorDetails = [];
-                foreach ($decoded_response['errors'] as $error) {
-                    $errorDetails[] = isset($error['detail']) ? $error['detail'] : (isset($error['title']) ? $error['title'] : 'Unknown error');
-                }
-                $errorMessage .= ' - ' . implode(', ', $errorDetails);
-            } elseif (is_array($decoded_response) && (isset($decoded_response['error']) || isset($decoded_response['message']))) {
-                $errorMessage .= ' - ' . (isset($decoded_response['error']) ? $decoded_response['error'] : $decoded_response['message']);
-            }
-            wallid_log('Wallid API HTTP Error: ' . $errorMessage, 'error');
-            wallid_log('Wallid API HTTP Error response body: ' . $response, 'debug');
+            wallid_log('Wallid API HTTP error ' . (int) $httpCode);
             return false;
         }
 

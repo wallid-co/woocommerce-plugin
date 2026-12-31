@@ -103,7 +103,6 @@
             
             registerPaymentMethod(paymentMethodConfig);
         } catch (error) {
-            console.error('Wallid Payment Gateway: Registration error');
             registered = false; // Allow retry on error
         }
     }

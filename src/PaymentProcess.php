@@ -9,16 +9,12 @@ class PaymentProcess
     public static function process($order_id, $terminal_id, $terminal_secret)
     {
 
-//        ini_set('display_errors', 1);
-//        ini_set('display_startup_errors', 1);
-//        error_reporting(E_ALL);
-
         $order = new \WC_Order($order_id);
 
         if ($order->get_total() < 0.50) {
             return array(
                 'result' => 'failure',
-                'messages' => 'Total amount should be greater than 0.50.'
+                'messages' => 'Total amount should be at least 0.50.'
             );
         }
 

@@ -4,8 +4,8 @@ const { readFileSync } = require('node:fs');
 const vm = require('node:vm');
 const script = require('node:path').join(__dirname, '../assets/js/wallid-webmcp.js');
 
-function page({ classic = false, https = true, supported = true, denied = false, orders = false, panel, failInfo = false } = {}) {
-    const tools = [], events = {}, traces = [];
+function page({ classic = false, https = true, supported = true, denied = false, orders = false, failInfo = false } = {}) {
+    const tools = [], events = {};
     const state = { method: true, ready: true, busy: false, block: !classic,
         totals: { total_price: '60', currency_minor_unit: 2, currency_code: 'GBP' },
         marker: { dataset: { total: '0.60', currency: 'GBP' } } };
@@ -20,7 +20,7 @@ function page({ classic = false, https = true, supported = true, denied = false,
     data['wc/store/payment'].getActivePaymentMethod = () => state.active;
     const radio = { get checked() { return state.active === 'wallid_payment'; },
         click() { state.active = 'wallid_payment'; state.onSelect?.(); } };
-    const button = { matches: () => state.disabled, click() { state.submits++; } };
+    const button = { before() {}, matches: () => state.disabled, click() { state.submits++; } };
     const form = { matches: () => state.processing, querySelector(selector) {
         if (selector.includes('wallid_payment')) return state.method ? radio : null;
         if (selector === (classic ? '#place_order' : '.wc-block-components-checkout-place-order-button')) return button;
@@ -35,8 +35,13 @@ function page({ classic = false, https = true, supported = true, denied = false,
         if (selector.includes('payment_method')) return state.method ? {} : null;
         return selector === 'form.checkout' ? {} : null;
     } };
-    document.getElementById = () => panel;
-    document.createElement = () => ({});
+    const billing = {email:'test@example.com', first_name:'Test', last_name:'Test', address_1:'Street', city:'London', country:'GB'};
+    const items = [{id:61,quantity:1}];
+    state.billing = billing;
+    data['wc/store/cart'].getCartData = () => ({items,billingAddress:billing});
+    document.getElementById = id => ({value:billing[id.replace(/^billing[_-]/,'')]});
+
+    document.createElement = () => ({setAttribute(){},append(){}});
     if (supported) document.modelContext = { registerTool(tool) {
         if (failInfo && tool.name === 'wallid_checkout_info') throw new Error('registration failed');
         if (denied) return Promise.reject(new Error('permission denied'));
@@ -44,10 +49,33 @@ function page({ classic = false, https = true, supported = true, denied = false,
     } };
     const window = { document, isSecureContext: https, wallidWebMcpOrders: orders, wp: { data: { select: name => data[name] } },
         jQuery: () => ({ on(event, cb) { events[event.split('.')[0]] = cb; return this; } }) };
-    const context = vm.createContext({ window, document, setTimeout, console: { info: msg => traces.push(msg) } });
+    state.requests = [];
+    Object.assign(window, {crypto:require('node:crypto').webcrypto,location:{origin:'https://store'},
+        wallidUcp:{endpoint:'https://store/checkout-sessions',items,payOrigin:'https://pay.wallid.co'},
+        atob,btoa,sessionStorage:{getItem(k){return this[k];},setItem(k,v){this[k]=v;}},
+        fetch:async(url,options)=>{
+            if(url.pathname.endsWith('/banks'))return {ok:true,json:async()=>({data:[{id:'natwest-sandbox',name:'NatWest'}]})};
+            if(url.pathname.endsWith('/pay/auth')){
+                state.auth=(state.auth||0)+1;
+                const body=JSON.parse(options.body);
+                assert.equal(body.bankId,'natwest-sandbox');
+                assert.equal(body.paymentId,'test');
+                assert.equal(new URL(body.callbackUrl).pathname,'/bank/natwest-sandbox/status');
+                return {ok:true,json:async()=>({bankUrl:state.target||'https://api.sandbox.natwest.com/authorize?request=test'})};
+            }
+            state.requests.push([url.pathname,options.method]);
+            assert.equal(options.credentials,'omit');
+            const create=url.pathname==='/checkout-sessions';
+            if(state.lost && url.pathname.endsWith('/complete')) throw Error();
+            return {ok:true,json:async()=>({ucp:{status:'success'},id:'session',currency:'GBP',
+                status:create?'ready_for_complete':'requires_escalation',
+                totals:[{type:'total',amount:state.amount??60}],line_items:[{item:{id:'61'},quantity:1}],
+                continue_url:state.url||'https://pay.wallid.co?data='+btoa(JSON.stringify({paymentId:'test'}))})};
+        }});
+    const context = vm.createContext({ URL, AbortSignal, TextEncoder, window, document, setTimeout });
     const load = () => vm.runInContext(readFileSync(script, 'utf8'), context);
     load();
-    return { state, load, tools, events, traces, data, read: async () => JSON.parse(JSON.stringify(await tools[0].execute({}))) };
+    return { state, load, tools, events, data, read: async () => JSON.parse(JSON.stringify(await tools[0].execute({}))) };
 }
 
 test('one read-only tool; reads current Blocks total without rounding minor units', async () => {
@@ -57,7 +85,7 @@ test('one read-only tool; reads current Blocks total without rounding minor unit
     p.state.totals = { total_price: '1234567890123456789', currency_minor_unit: 3, currency_code: 'KWD' };
     assert.equal((await p.read()).total, '1234567890123456.789');
     p.state.totals = { total_price: '120', currency_minor_unit: 0, currency_code: 'JPY' };
-    assert.equal((await p.read()).total, '120'); assert.equal(p.traces.length, 3);
+    assert.equal((await p.read()).total, '120');
 });
 test('does not quote stale, uninitialized or malformed Blocks data', async () => {
     const p = page(); p.state.ready = false; assert.equal((await p.read()).status, 'not_ready');
@@ -79,7 +107,7 @@ test('unsupported/HTTP/denied registrations do not affect checkout', async () =>
     assert.equal(page({ denied: true }).tools.length, 0); await new Promise(resolve => setImmediate(resolve));
 });
 
-const expected = { expected_total: '0.60', currency: 'GBP' };
+const expected = { bank_id:'natwest-sandbox', expected_total: '0.60', currency: 'GBP' };
 test('guides authorized purchases only while Wallid orders are available', async () => {
     for (const classic of [false, true]) {
         const p = page({ orders: true, classic });
@@ -89,14 +117,14 @@ test('guides authorized purchases only while Wallid orders are available', async
         assert.equal(info.next_action, 'wallid_place_order');
         assert.equal(info.automatic_charge, false);
         assert.equal(info.payment_authorization, 'customer_in_bank');
-        assert.deepEqual(info.next_action_args, expected);
+        assert.deepEqual({...info.next_action_args,bank_id:info.banks[0].id}, expected);
         assert.equal(info.return_payment_link_in_chat, true);
         for (const text of [info.instructions, ...p.tools.map(tool => tool.description)]) {
             assert.match(text, /already authorized/);
             assert.match(text, /without asking for the same confirmation again/);
             assert.match(text, /payment link.*in chat/);
         }
-        assert.match(info.instructions, /bank payment link/);
+        assert.match(info.instructions, /payment_url/);
         p.state.method = false;
         assert.deepEqual(await p.read(), { available: false });
     }
@@ -105,54 +133,18 @@ test('guides authorized purchases only while Wallid orders are available', async
     p.state.totals.total_price = '49';
     assert.equal((await p.read()).next_action, undefined);
     p.state.totals.total_price = '60';
-    const result = await p.tools[1].execute((await p.read()).next_action_args);
-    assert.equal(result.status, 'submitted');
+    const result = await p.tools[1].execute({... (await p.read()).next_action_args, bank_id:expected.bank_id});
+    assert.equal(result.status, 'payment_required');
     assert.match(result.next, /Never resubmit/);
-    assert.match(result.next, /bank payment link provided by Wallid in chat/);
+    assert.match(result.next, /payment_url in chat/);
     assert.equal((await p.read()).next_action, undefined);
 });
-function diagnosticPage(options = {}) {
-    const fields = {}, history = [];
-    fields.history = {
-        prepend(entry) { history.unshift(entry); },
-        get childElementCount() { return history.length; },
-        get lastElementChild() { return { remove() { history.pop(); } }; },
-    };
-    const panel = {
-        toggleAttribute() {},
-        querySelector(selector) { return fields[selector.split('"')[1]] ??= {}; },
-    };
-    return { ...page({ panel, ...options }), fields, history, panel };
-}
-test('diagnoses insecure, unsupported, denied and partially registered tools independently', async () => {
-    assert.match(diagnosticPage({ https: false }).fields.api.textContent, /HTTPS/);
-    assert.match(diagnosticPage({ supported: false }).fields.api.textContent, /unavailable/);
-    const denied = diagnosticPage({ denied: true });
-    const partial = diagnosticPage({ orders: true, failInfo: true });
+test('a rejected registration never advertises an order action', async () => {
+    const p = page({orders:true, denied:true});
     await new Promise(resolve => setImmediate(resolve));
-    assert.match(denied.fields.wallid_checkout_info.textContent, /rejected/);
-    assert.match(denied.fields.wallid_place_order.textContent, /Disabled/);
-    assert.match(partial.fields.wallid_checkout_info.textContent, /failed/);
-    assert.match(partial.fields.wallid_place_order.textContent, /Registered/);
-    assert.match(partial.fields.summary.textContent, /1\/2 ready/);
+    assert.equal(p.tools.length, 0);
 });
-test('tracks results without initiating calls, leaking inputs or breaking submission', async () => {
-    const p = diagnosticPage({ orders: true });
-    await new Promise(resolve => setImmediate(resolve));
-    assert.match(p.fields.summary.textContent, /2\/2 ready · 0 calls/);
-    for (let i = 0; i < 10; i++) await p.read();
-    assert.equal(p.history.length, 8);
-    assert.match(p.history[0].textContent, /"total":"0.60"/);
-    await p.tools[1].execute({ ...expected, expected_total: 'private-input' });
-    assert.match(p.history[0].textContent, /quote_changed/);
-    assert.doesNotMatch(p.history[0].textContent, /private-input/);
-    assert.equal(p.state.submits, 0);
-    assert.equal((await p.tools[1].execute(expected)).status, 'submitted');
-    assert.match(p.history[0].textContent, /submitted/);
-    assert.equal(p.state.submits, 1);
-    p.panel.querySelector = () => null;
-    assert.equal((await p.read()).total, '0.60');
-});
+
 test('order tool is opt-in, selects Wallid and only submits once', async () => {
     const p = page({ orders: true });
     p.load();
@@ -163,10 +155,10 @@ test('order tool is opt-in, selects Wallid and only submits once', async () => {
     p.state.active = 'cod';
     const results = await Promise.all([tool.execute(expected), tool.execute(expected)]);
     assert.equal(p.state.active, 'wallid_payment');
-    assert.equal(p.state.submits, 1);
-    assert.equal(results.filter(r => r.status === 'submitted').length, 1);
-    assert.equal((await tool.execute(expected)).status, 'already_submitted');
-    assert.equal(p.state.submits, 1);
+    assert.equal(p.state.submits, 0);
+    assert.equal(results.filter(r => r.status === 'payment_required').length, 1);
+    assert.equal((await tool.execute(expected)).status, 'payment_required');
+    assert.equal(p.state.submits, 0);
 });
 test('blocks stale, invalid, unavailable and in-progress orders', async () => {
     const p = page({ orders: true });
@@ -177,7 +169,7 @@ test('blocks stale, invalid, unavailable and in-progress orders', async () => {
     for (const change of [{busy:true}, {idle:false}, {method:false}, {invalid:true}, {disabled:true}]) {
         const q = page({ orders: true });
         Object.assign(q.state, change);
-        assert.notEqual((await q.tools[1].execute(expected)).status, 'submitted');
+        assert.notEqual((await q.tools[1].execute(expected)).status, 'payment_required');
         assert.equal(q.state.submits, 0);
     }
     p.state.active = 'cod';
@@ -193,12 +185,88 @@ test('classic waits for a successful refresh and respects the processing lock', 
     p.state.processing = true;
     assert.equal((await place(expected)).status, 'not_ready');
     p.state.processing = false;
-    assert.equal((await place(expected)).status, 'submitted');
-    assert.equal(p.state.submits, 1);
+    assert.equal((await place(expected)).status, 'payment_required');
+    assert.equal(p.state.submits, 0);
 });
 test('rejects totals below the gateway minimum without submitting', async () => {
     const p = page({ orders: true });
     p.state.totals.total_price = '49';
     assert.equal((await p.tools[1].execute({ ...expected, expected_total: '0.49' })).status, 'below_minimum');
     assert.equal(p.state.submits, 0);
+});
+
+test('UCP returns a direct link once without browser checkout, even after response loss', async () => {
+    const p = page({orders:true});
+    p.state.lost=true;
+    const tool=p.tools[1];
+    const result=await tool.execute(expected);
+    assert.equal(result.payment_url,'https://api.sandbox.natwest.com/authorize?request=test');
+    assert.equal((await tool.execute(expected)).payment_url,result.payment_url);
+    assert.equal((await p.read()).payment_url,undefined);
+    assert.equal((await tool.execute({...expected,bank_id:'other'})).payment_url,undefined);
+    assert.deepEqual(p.state.requests.map(r=>r[1]),['POST','POST','GET']);
+    assert.equal(p.state.submits,0);
+});
+test('missing address, price change and wrong host never result in a payment link', async () => {
+    const p=page({orders:true});
+    p.state.billing.address_1='';
+    assert.equal((await p.tools[1].execute(expected)).status,'customer_input_required');
+    assert.equal(p.state.requests.length,0);
+    p.state.billing.address_1='Test';p.state.amount=80;
+    assert.equal((await p.tools[1].execute(expected)).status,'quote_changed');
+    assert.equal(p.state.requests.length,1);
+    p.state.amount=60;p.state.url='https://other.invalid/?data=abc';
+    assert.equal((await p.tools[1].execute(expected)).status,'check_order');
+    assert.equal(p.state.submits,0);
+});
+
+test('bank must be selected before creating a checkout and only one auth request is made',async()=>{
+    const p=page({orders:true});
+    const tool=p.tools[1];
+    await new Promise(resolve=>setImmediate(resolve));
+    const info=await p.read();
+    assert.equal((await tool.execute(info.next_action_args)).status,'bank_required');
+    assert.equal((await tool.execute({...expected,bank_id:'unknown'})).status,'bank_required');
+    assert.equal(p.state.requests.length,0);
+    p.state.target='https://invalid.example/authorize';
+    assert.equal((await tool.execute(expected)).status,'check_order');
+    assert.equal((await tool.execute(expected)).payment_url,undefined);
+    assert.equal(p.state.auth,1);
+});
+
+test('untrusted payment links cannot reach the checkout result', async () => {
+    const invalid = ['http://bank.example/login', 'javascript:void(0)', 'data:text/plain,abc',
+        'https://user@bank.example/auth', 'https://bank.example:8443/path',
+        'https://pay.wallid.co/', 'https://localhost/', 'https://127.0.0.1/'];
+    for (const target of invalid) {
+        const p = page({orders:true});
+        p.state.target = target;
+        const response = await p.tools[1].execute(expected);
+        assert.equal(response.status, 'check_order');
+        assert.equal(response.payment_url, undefined);
+        assert.equal(p.state.auth, 1);
+        assert.equal(p.state.submits, 0);
+    }
+});
+
+test('generated nonmatching totals cannot start an order or authorize a bank', async () => {
+    for (let delta = 1; delta <= 50; delta++) {
+        const p = page({orders:true});
+        p.state.amount = 60 + (delta % 2 ? delta : -delta);
+        const response = await p.tools[1].execute(expected);
+        assert.equal(response.status, 'quote_changed');
+        assert.deepEqual(p.state.requests, [['/checkout-sessions','POST']]);
+        assert.equal(p.state.auth, undefined);
+    }
+});
+
+test('unrelated continuation URLs and bad payment data never reach the bank', async () => {
+    for (const url of ['https://other.example/?data=abc', 'https://pay.wallid.co/?data=bad',
+        'https://pay.wallid.co/other?data=abc','http://pay.wallid.co/?data=abc']) {
+        const p = page({orders:true});
+        p.state.url = url;
+        assert.equal((await p.tools[1].execute(expected)).payment_url, undefined);
+        assert.equal(p.state.auth, undefined);
+        assert.equal(p.state.requests.filter(([path])=>path.endsWith('/complete')).length, 1);
+    }
 });

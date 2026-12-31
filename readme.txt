@@ -1,9 +1,9 @@
 === WALL ID Pay By Bank ===
 Contributors: diana2008
-Requires at least: 5.0
+Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 7.2
-Stable tag: 1.1.15
+Stable tag: 1.2.0
 Tags: woocommerce, open banking, pay by bank, checkout, payments
 License: GPL-3.0-or-later
 
@@ -39,7 +39,13 @@ Getting started requirements:
 
 - WordPress 5.8 or newer
 - WooCommerce 6.6 or newer
-- PHP version 7.0 or newer (7.2+ recommended)
+- PHP version 7.4 or newer
+
+= Optional assistant checkout =
+
+WebMCP is disabled by default. Enable checkout information and order submission separately in the gateway settings. Requires a WebMCP-compatible browser and the WooCommerce UCP checkout API for orders. The assistant uses a separate guest checkout for GBP orders without shipping, fees, coupons or custom item data. The original browser cart stays unchanged.
+
+Wallid receives the payment ID, selected GB bank ID and callback URL to request a bank authorization link. The assistant can read this temporary link. Share it only with the buyer. Authorization remains in the buyer's bank.
 
 == Frequently Asked Questions ==
 
@@ -85,6 +91,10 @@ This service is provided by Wallid:
 
 == Changelog ==
 
+= 1.2.0 =
+* Support UCP payment links and opt-in WebMCP checkout.
+* Tighten signed order requests and remove diagnostic output.
+
 = 1.1.15 =
 * Added API endpoints to retrieve orders and prepare repeat purchases from paid orders.
 * Added product availability and stock checks when preparing a reorder.
@@ -97,6 +107,9 @@ This service is provided by Wallid:
 * Initial public package improvements for Open Banking checkout flow.
 
 == Upgrade Notice ==
+
+= 1.2.0 =
+Review assistant settings and verify the store supports UCP before enabling order submission.
 
 = 1.1.9 =
 General stability improvements and better checkout experience.

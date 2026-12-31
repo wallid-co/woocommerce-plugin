@@ -40,7 +40,8 @@ class ReorderApi
      */
     public static function allow_signed_rest_access($result)
     {
-        if (!self::is_wallid_rest_request()) {
+        if (!is_wp_error($result) || $result->get_error_code() !== 'rest_cannot_access'
+            || !self::is_wallid_rest_request()) {
             return $result;
         }
 
@@ -52,20 +53,13 @@ class ReorderApi
      */
     private static function is_wallid_rest_request()
     {
-        $route = '';
-        if (isset($GLOBALS['wp']->query_vars['rest_route'])) {
-            $route = (string) $GLOBALS['wp']->query_vars['rest_route'];
+        $route = $GLOBALS['wp']->query_vars['rest_route'] ?? '';
+        if (!is_string($route)) {
+            return false;
         }
-
-        if ($route === '' && isset($_GET['rest_route'])) {
-            $route = (string) wp_unslash($_GET['rest_route']);
-        }
-
-        if ($route === '' && isset($_SERVER['REQUEST_URI'])) {
-            $route = (string) wp_parse_url(wp_unslash($_SERVER['REQUEST_URI']), PHP_URL_PATH);
-        }
-
-        return strpos($route, '/wallid/v1/') !== false || strpos($route, 'wallid/v1/') === 0;
+        $method = $_SERVER['REQUEST_METHOD'] ?? '';
+        return ($method === 'GET' && preg_match('~^/wallid/v1/order(?:/[0-9]+)?/?$~D', $route))
+            || ($method === 'POST' && preg_match('~^/wallid/v1/reorder/?$~D', $route));
     }
 
     public static function register_routes()
@@ -99,7 +93,17 @@ class ReorderApi
             $signature_header = $request->get_header('x-webhook-signature');
         }
 
-        if (!PaymentNotification::validateSignature(self::get_signature_payload($request), $terminal_secret, $signature_header)) {
+        // Authenticate the same order identifier the route handler will consume.
+        $id = $request->get_param('order_id');
+        $body = (string) $request->get_body();
+        $params = $request->get_method() === 'POST' ? json_decode($body, true) : $request->get_url_params();
+        $bound = $params['order_id'] ?? null;
+        if ((!is_string($id) && !is_int($id)) || !preg_match('/^[1-9][0-9]*$/D', (string) $id)
+            || (string) (int) $id !== (string) $id
+            || ($request->get_method() === 'GET' && $body !== '')
+            || ($request->get_method() === 'POST' && $bound === null)
+            || ($bound !== null && (!is_scalar($bound) || (string) $id !== (string) $bound))
+            || !PaymentNotification::validateSignature(self::get_signature_payload($request), $terminal_secret, $signature_header)) {
             return new \WP_Error(
                 'invalid_signature',
                 'Invalid signature',
@@ -120,7 +124,7 @@ class ReorderApi
      */
     private static function get_signature_payload(WP_REST_Request $request)
     {
-        $body = $request->get_body();
+        $body = (string) $request->get_body();
         if ($body !== '') {
             return $body;
         }
@@ -331,6 +335,7 @@ class ReorderApi
 
         $new_order->set_address($order->get_address('billing'), 'billing');
         $new_order->set_address($order->get_address('shipping'), 'shipping');
+        $new_order->set_payment_method('wallid_payment');
         $new_order->calculate_totals();
 
         $settings = get_option('woocommerce_wallid_payment_settings', []);

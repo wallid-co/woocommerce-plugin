@@ -2,100 +2,28 @@
     'use strict';
 
     if (window.wallidWebMcpRegistered) return;
-    const panel = document.getElementById?.('wallid-diagnostics');
     const orders = window.wallidWebMcpOrders === true && window.top === window.self;
     const infoName = 'wallid_checkout_info';
     const orderName = 'wallid_place_order';
-    const tools = {
-        [infoName]: { status: 'Not registered', calls: 0 },
-        [orderName]: { status: orders ? 'Not registered' : 'Disabled', calls: 0 },
-    };
-    let api = 'WebMCP API unavailable';
+    let orderRegistered = false;
     let context;
     try {
-        if (!window.isSecureContext) api = 'HTTPS required';
-        else if (typeof document.modelContext?.registerTool === 'function') {
-            context = document.modelContext;
-            api = 'document.modelContext';
-        } else if (typeof window.navigator?.modelContext?.registerTool === 'function') {
-            context = window.navigator.modelContext;
-            api = 'navigator.modelContext';
-        }
+        if (!window.isSecureContext) return;
+        context = typeof document.modelContext?.registerTool === 'function'
+            ? document.modelContext : window.navigator?.modelContext;
+        if (typeof context?.registerTool !== 'function') return;
     } catch (_) {
-        api = 'WebMCP API access denied';
+        return;
     }
 
-    function render() {
-        if (!panel) return;
-        const set = (key, value) => {
-            panel.querySelector('[data-state="' + key + '"]').textContent = value;
-        };
-        const expected = orders ? 2 : 1;
-        const registered = Object.values(tools).filter(tool => tool.status === 'Registered').length;
-        const calls = tools[infoName].calls + tools[orderName].calls;
-        panel.toggleAttribute('data-alert', registered !== expected);
-        set('summary', context ? registered + '/' + expected + ' ready · ' + calls + ' calls' : api);
-        set('api', context ? 'API · ' + api : api);
-        for (const [name, tool] of Object.entries(tools)) {
-            set(name, tool.status + ' · ' + tool.calls + ' calls');
-        }
-        set('calls', calls ? 'Recent calls' : 'No calls on this page.');
-    }
-
-    // Diagnostics are optional. A missing or removed panel must never affect checkout.
-    function update(action) {
-        if (!panel) return;
+    async function register(tool) {
         try {
-            action?.();
-            render();
-        } catch (_) { /* A theme may replace the footer. */ }
-    }
-
-    function observe(tool) {
-        const execute = tool.execute;
-        tool.execute = async function (...args) {
-            let entry;
-            const label = new Date().toLocaleTimeString() + ' · ' + tool.name + '\n';
-            update(() => {
-                tools[tool.name].calls++;
-                const list = panel.querySelector('[data-state="history"]');
-                entry = document.createElement('li');
-                entry.textContent = label + 'Running';
-                list.prepend(entry);
-                if (list.childElementCount > 8) list.lastElementChild.remove();
-            });
-            try {
-                const result = await execute(...args);
-                update(() => {
-                    // Whitelist only the public quote and outcome. Never echo input or errors.
-                    const { status, available, total, currency, next_action } = result;
-                    entry.textContent = label + JSON.stringify({ status, available, total, currency, next_action });
-                });
-                return result;
-            } catch (error) {
-                update(() => { entry.textContent = label + 'Execution failed'; });
-                throw error;
-            }
-        };
-    }
-
-    function register(tool) {
-        const state = tools[tool.name];
-        const status = value => { state.status = value; update(); };
-        status('Registering');
-        try {
-            if (panel) observe(tool);
-            Promise.resolve(context.registerTool(tool)).then(
-                () => status('Registered'),
-                () => status('Registration rejected')
-            );
+            await context.registerTool(tool);
+            if (tool.name === orderName) orderRegistered = true;
         } catch (_) {
-            status('Registration failed');
+            // An unsupported tool must not interfere with ordinary checkout.
         }
     }
-
-    update();
-    if (!context) return;
 
     const pending = () => ({ status: 'not_ready' });
     const quote = (total, currency) =>
@@ -140,20 +68,203 @@
     const belowMinimum = total => /^0(?:\.[0-4]\d*)?$/.test(total);
 
     const orderGuidance = 'Use the customer’s existing instructions in this conversation. If they already authorized this order and the current items, total and Wallid payment method are within that authorization, proceed without asking for the same confirmation again. Ask only for missing authorization or material changes.';
-    const linkGuidance = 'Wait for WooCommerce validation or the redirect to Wallid. Never resubmit. On Wallid, use the requested bank if specified and return the bank payment link provided by Wallid in chat. If bank selection is still needed, return the customer-facing Wallid payment link if available. Report errors or a missing link accurately. Only the customer authorizes payment in their bank.';
+    const config = window.wallidUcp;
+    const payOrigin = 'https://pay.wallid.co';
+    const validSession = id => typeof id === 'string' && /^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(id);
+    let outcome;
+    const linkGuidance = 'Return the direct bank payment link from payment_url in chat, exactly as received. Never resubmit, open the link or click Place Order. Only the buyer authorizes payment in their bank.';
+    const bankGuidance = 'Use the buyer’s chosen bank_id from banks. If missing or ambiguous, ask which bank to use before placing the order. Never guess.';
+    let banks;
+    async function wallid(path, body) {
+        const response = await window.fetch(new URL('/api/payment/public/v1/' + path, payOrigin), {
+            method: body ? 'POST' : 'GET', body: JSON.stringify(body),
+            headers: body ? { 'Content-Type': 'application/json' } : {},
+            credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', redirect: 'error',
+            signal: AbortSignal.timeout(25000),
+        });
+        if (!response.ok) throw new Error();
+        return response.json();
+    }
 
-    function checkoutInfo() {
+    async function bankOptions() {
+        if (!banks) {
+            const list = await wallid('banks?countryId=GB');
+            const allowed = list.data.filter(b => typeof b.id === 'string' && /^[a-z0-9_-]+$/i.test(b.id)
+                && typeof b.name === 'string' && b.name.trim());
+            if (!allowed.length) throw new Error();
+            banks = allowed.map(({id, name}) => ({id, name}));
+        }
+        return banks;
+    }
+
+    async function bankLink(paymentId, input) {
+        const bankId = input.bank_id;
+        const callback = new URL('/bank/' + bankId + '/status', payOrigin);
+        callback.searchParams.set('data', window.btoa(JSON.stringify({paymentId})));
+        const auth = await wallid('pay/auth', { paymentId, bankId, countryId: 'GB', callbackUrl: callback.href });
+        const target = auth.bankUrl || auth.deepLink;
+        const url = new URL(target);
+        if (typeof target !== 'string' || !/^https:\/\/[^\s\\]+$/i.test(target) ||
+            url.username || url.password || url.port || url.origin === payOrigin ||
+            (bankId === 'natwest-sandbox' && (url.origin !== 'https://api.sandbox.natwest.com' || url.pathname !== '/authorize')) ||
+            !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname)) {
+            throw new Error();
+        }
+        return { status: 'payment_required', bank_id: bankId, payment_url: target,
+            total: input.expected_total, currency: input.currency, paid: false, next: linkGuidance };
+    }
+    function snapshot(blocks) {
+        if (!config) return { status: 'ucp_unavailable' };
+        const cart = blocks ? window.wp.data.select('wc/store/cart').getCartData?.() : null;
+        const items = blocks ? cart?.items : config.items;
+        if (!items?.length) return pending();
+        // UCP cannot carry custom line data, a selected delivery rate or order notes.
+        if (config.manual || cart?.needsShipping || cart?.coupons?.length ||
+            document.querySelector('#order_comments, .wc-block-checkout__add-note textarea')?.value?.trim() ||
+            items.some(i => i.item_data?.length || !Number.isSafeInteger(i.quantity) || i.quantity < 1 || !/^[1-9]\d*$/.test(i.id))) {
+            return { status: 'unsupported_cart' };
+        }
+        const address = cart?.billingAddress || {};
+        function field(key) {
+            const element = document.getElementById?.(blocks ? (key === 'email' ? 'email' : 'billing-' + key) : 'billing_' + key);
+            return String(element?.value ?? address[key] ?? '').trim();
+        }
+        const buyer = { first_name: field('first_name'), last_name: field('last_name'), email: field('email') };
+        const billing_address = {
+            street_address: field('address_1'), extended_address: field('address_2'),
+            address_locality: field('city'), address_country: field('country'),
+            address_region: field('state'), postal_code: field('postcode'), phone_number: field('phone'),
+        };
+        const required = { ...buyer, street_address: billing_address.street_address,
+            address_country: billing_address.address_country, address_locality: billing_address.address_locality };
+        const missing_fields = Object.keys(required).filter(key => !required[key]);
+        if (missing_fields.length) return { status: 'customer_input_required', missing_fields };
+        return { buyer, billing_address, line_items: items.map(i => ({ item: { id: String(i.id) }, quantity: i.quantity })) };
+    }
+
+    async function request(path, body) {
+        const url = new URL(config.endpoint + path, window.location.origin);
+        if (url.origin !== window.location.origin || url.username || url.password || url.search || url.hash) throw new Error();
+        const headers = { Accept: 'application/json' };
+        if (body) {
+            headers['Content-Type'] = 'application/json';
+            headers['Idempotency-Key'] = window.crypto.randomUUID();
+        }
+        // Isolate the UCP guest cart from the browser's WooCommerce cookies.
+        const res = await window.fetch(url, { method: body ? 'POST' : 'GET', headers,
+            body: JSON.stringify(body), credentials: 'omit', cache: 'no-store', redirect: 'error',
+            signal: AbortSignal.timeout(30000) });
+        const data = await res.json();
+        if (!res.ok || data.ucp?.status !== 'success') throw new Error();
+        return data;
+    }
+
+    function matches(data, payload, input) {
+        const lines = list => list.map(i => i.item.id + ':' + i.quantity).sort().join(',');
+        const amount = data.totals?.find(t => t.type === 'total')?.amount;
+        return data.currency === input.currency && Number.isSafeInteger(amount) &&
+            String(amount) === input.expected_total.replace('.', '').replace(/^0+(?=\d)/, '') &&
+            Array.isArray(data.line_items) && lines(data.line_items) === lines(payload.line_items);
+    }
+
+    function payment(data, payload, input) {
+        if (data.status !== 'requires_escalation' || !matches(data, payload, input)) return null;
+        const url = new URL(data.continue_url);
+        if (url.origin !== payOrigin || url.pathname !== '/' || url.hash || url.username || url.password || !url.searchParams.get('data')) return null;
+        const { paymentId } = JSON.parse(window.atob(url.searchParams.get('data')));
+        return typeof paymentId === 'string' && /^[a-zA-Z0-9_-]+$/.test(paymentId) ? paymentId : null;
+    }
+
+    async function checkoutKey(body, input) {
+        const bytes = await window.crypto.subtle.digest('SHA-256',
+            new TextEncoder().encode(body + input.currency + input.expected_total));
+        return 'wallid.ucp.' + Array.from(new Uint8Array(bytes)).join('-');
+    }
+
+    function showOutcome(button, result) {
+        button.disabled = true;
+        const notice = document.createElement('p');
+        notice.setAttribute('role', 'status');
+        notice.textContent = result.payment_url ? 'Order created. Awaiting payment. ' : 'Check order status before trying again.';
+        if (result.payment_url) {
+            const link = document.createElement('a');
+            link.href = result.payment_url;
+            link.textContent = 'Proceed to my bank';
+            link.rel = 'noreferrer';
+            notice.append(link);
+        }
+        button.before(notice);
+    }
+
+    async function orderViaUcp(blocks, input, button) {
+        const payload = snapshot(blocks);
+        if (payload.status) return payload;
+        if (input.currency !== 'GBP') return { status: 'unsupported_currency' };
+        let path, paymentId;
+        try {
+            const available = await bankOptions();
+            if (!available.some(bank => bank.id === input.bank_id)) {
+                return { status: 'bank_required', banks: available, next: bankGuidance };
+            }
+        } catch (_) { return { status: 'banks_unavailable' }; }
+        try {
+            const body = JSON.stringify(payload);
+            const key = await checkoutKey(body, input);
+            const prior = window.sessionStorage.getItem(key);
+            if (validSession(prior)) {
+                path = '/' + prior;
+                submitted = true;
+            } else {
+                const session = await request('', payload);
+                if (session.status !== 'ready_for_complete' || !validSession(session.id)) {
+                    return { status: 'ucp_not_ready', fields: (session.messages || []).map(m => m.path).filter(Boolean) };
+                }
+                const state = checkoutState(blocks, input);
+                if (state.status) return state;
+                if (!matches(session, payload, input) || body !== JSON.stringify(snapshot(blocks)) || !state.radio.checked) {
+                    return { status: 'quote_changed' };
+                }
+                button = state.button;
+                window.sessionStorage.setItem(key, session.id);
+                path = '/' + session.id;
+                submitted = true;
+                button.disabled = true;
+                try {
+                    paymentId = payment(await request(path + '/complete', {}), payload, input);
+                } catch (_) { /* A lost response can only be recovered by reading the same session. */ }
+            }
+            if (!paymentId) paymentId = payment(await request(path), payload, input);
+            // Do not request a second bank consent after refresh, timeout or repeated tool call.
+            if (paymentId && !window.sessionStorage.getItem(key + '.auth')) {
+                window.sessionStorage.setItem(key + '.auth', 'started');
+                outcome = await bankLink(paymentId, input);
+            }
+        } catch (_) {
+            if (!submitted) return { status: 'ucp_unavailable' };
+        }
+        if (!outcome) outcome = { status: 'check_order', next: 'Check the existing order. Never resubmit or click Place Order.' };
+        showOutcome(button, outcome);
+        return outcome;
+    }
+
+    async function checkoutInfo() {
+        if (outcome) return { status: outcome.status };
         const current = document.querySelector('.wp-block-woocommerce-checkout') ? readBlocks() : readClassic();
-        if (!current.available || tools[orderName].status !== 'Registered' ||
+        if (!current.available || !orderRegistered ||
             submitted || selecting || belowMinimum(current.total)) return current;
+        const check = snapshot(!!document.querySelector('.wp-block-woocommerce-checkout'));
+        if (check.status) return { ...current, ...check };
+        if (current.currency !== 'GBP') return { ...current, status: 'unsupported_currency' };
+        let options;
+        try { options = await bankOptions(); } catch (_) { return { ...current, status: 'banks_unavailable' }; }
         return {
-            ...current,
+            ...current, banks: options, required_input: 'bank_id',
             next_action: orderName,
             next_action_args: { expected_total: current.total, currency: current.currency },
             return_payment_link_in_chat: true,
             payment_authorization: 'customer_in_bank',
             automatic_charge: false,
-            instructions: orderGuidance + ' For an authorized order, call wallid_place_order once with next_action_args. ' + linkGuidance,
+            instructions: orderGuidance + ' ' + bankGuidance + ' For an authorized order, call wallid_place_order once with next_action_args plus bank_id. ' + linkGuidance,
         };
     }
 
@@ -180,7 +291,12 @@
     }
 
     async function placeOrder(input) {
-        if (submitted) return { status: 'already_submitted' };
+        if (submitted) {
+            if (!outcome) return { status: 'in_progress' };
+            if (outcome.bank_id && (input?.bank_id !== outcome.bank_id || input?.expected_total !== outcome.total ||
+                input?.currency !== outcome.currency)) return { status: 'already_submitted' };
+            return outcome;
+        }
         if (selecting) return { status: 'in_progress' };
         selecting = true;
         try {
@@ -199,12 +315,7 @@
                 window.wp.data.select('wc/store/payment').getActivePaymentMethod?.() !== 'wallid_payment')) {
                 return pending();
             }
-            // WooCommerce owns validation, order creation and redirect. The click
-            // is not proof of success. Keep the lock even if the response is lost.
-            submitted = true;
-            console.info('[Wallid WebMCP] wallid_place_order invoked');
-            state.button.click();
-            return { status: 'submitted', next: linkGuidance };
+            return await orderViaUcp(blocks, input, state.button);
         } finally {
             selecting = false;
         }
@@ -215,14 +326,10 @@
         register({
             name: infoName,
             description: 'Check the final WooCommerce total including shipping and taxes and Wallid availability. Read only. If not_ready, wait for checkout updates and read again.' +
-                (orders ? ' When next_action is present, use next_action_args to place an authorized order and return the payment link in chat. ' + orderGuidance : ''),
+                (orders ? ' When next_action is present, add the chosen bank_id to next_action_args to place an authorized order and return the payment link in chat. ' + orderGuidance : ''),
             inputSchema: { type: 'object', properties: {}, additionalProperties: false },
             annotations: { readOnlyHint: true },
-            execute: async function () {
-                // A fixed marker for staging acceptance: no amount, customer data or URLs in logs.
-                console.info('[Wallid WebMCP] wallid_checkout_info invoked');
-                return checkoutInfo();
-            },
+            execute: checkoutInfo,
         });
         window.jQuery?.(document.body)
             .on('update_checkout.wallidWebMcp', () => { classicReady = false; })
@@ -230,15 +337,16 @@
         if (orders) {
             register({
                 name: orderName,
-                description: 'Place the WooCommerce order once with Wallid Pay by Bank to start a payment session without automatically charging the customer. ' +
-                    orderGuidance + ' Use next_action_args from wallid_checkout_info. On quote_changed, verify the new price with the customer. On not_ready, wait for updates and read the quote again. On submitted: ' + linkGuidance,
+                description: 'Place the WooCommerce order through UCP once with Wallid Pay by Bank to start a payment session without automatically charging the customer. ' +
+                    orderGuidance + ' ' + bankGuidance + ' Use next_action_args from wallid_checkout_info. On quote_changed, verify the new price with the customer. On not_ready, wait for updates and read the quote again. Use UCP without navigating. On payment_required: ' + linkGuidance,
                 inputSchema: {
                     type: 'object',
                     properties: {
+                        bank_id: { type: 'string', description: 'Exact ID of the buyer-selected bank from wallid_checkout_info.banks.' },
                         expected_total: { type: 'string', description: 'Exact decimal total from wallid_checkout_info, including trailing zeros.' },
                         currency: { type: 'string', description: 'Three-letter currency code from wallid_checkout_info.' },
                     },
-                    required: ['expected_total', 'currency'],
+                    required: ['expected_total', 'currency', 'bank_id'],
                     additionalProperties: false,
                 },
                 annotations: { readOnlyHint: false },

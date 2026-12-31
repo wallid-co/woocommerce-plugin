@@ -74,12 +74,10 @@ final class WallidBlocksIntegration extends AbstractPaymentMethodType
                     'wp-element',
                     'wp-html-entities',
                 ],
-                '1.0.1',
+                '1.2.0',
                 true // Keep in footer where WooCommerce Blocks expects it
             );
-            
-            wallid_log('Wallid Payment Gateway: Script registered at ' . $script_url, 'debug');
-            
+
             // Note: Payment method data is automatically made available via getSetting('wallid_payment_data')
             // WooCommerce Blocks automatically appends '_data' to the payment method name
             // So for name='wallid_payment', data is available as getSetting('wallid_payment_data')

@@ -1,6 +1,5 @@
 <?php
 
-
 namespace WallidCommerceGateway;
 
 class PaymentNotification
@@ -148,6 +147,11 @@ class PaymentNotification
             self::sendJsonError(400, 'Bad request', 'Missing required field: order_id');
         }
 
+        foreach (['order_id', 'status', 'paymentId', 'payment_id', 'reference', 'amount'] as $field) {
+            if (isset($data[$field]) && !is_scalar($data[$field])) {
+                self::sendJsonError(400, 'Bad request', 'Invalid webhook field');
+            }
+        }
         $order_number = $data['order_id'];
         $status = $data['status'];
         $amount = isset($data['amount']) ? $data['amount'] : '';
@@ -164,7 +168,7 @@ class PaymentNotification
         }
 
         if (!$order || !($order instanceof \WC_Order)) {
-            wallid_log('Wallid webhook: Order not found for order reference ' . $order_number, 'warning');
+            wallid_log('Wallid webhook: Order not found', 'warning');
             self::sendJsonError(404, 'Order not found', 'No WooCommerce order found for the given order_id');
         }
 
@@ -175,12 +179,16 @@ class PaymentNotification
             self::sendJsonError(400, 'Bad request', 'Payment ID mismatch');
         }
 
-        wallid_log('Wallid webhook: Received — status=' . $status . ', order_id=' . $order_number, 'debug');
 
-        $order->add_order_note("WALLID: Order found, processing the webhook with status " . $status, 0);
-
-        if ($status == 'sent') {
-            wallid_log('Wallid webhook: Status is sent, updating order to payment-sent', 'debug');
+        // Legacy repeat orders may have only the Wallid payment identifier.
+        if ($order->get_payment_method() !== 'wallid_payment'
+            && ($order->get_payment_method() !== '' || $stored_payment_id === '' || $webhook_payment_id === '')) {
+            self::sendJsonError(400, 'Bad request', 'Unexpected payment method');
+        }
+        if ($order->is_paid()) {
+            self::sendJsonResponse(200, ['message' => 'Payment already completed']);
+        }
+        if ($status === 'sent') {
             
             $order->update_status('payment-sent', __('Payment Sent (Status: sent)', 'wall-id-pay-by-bank'));
             
@@ -191,8 +199,6 @@ class PaymentNotification
         }
 
         if ($status == 'paid') {
-            $order->add_order_note("WooCommerce Default Order ID {$orderId}", 0);
-            $order->add_order_note("WooCommerce Order Number (wallid Reference): {$order_number}", 0);
             $order->add_order_note("Wallid Net Amount £{$amount}", 0);
             if ($woocommerce && isset($woocommerce->cart) && $woocommerce->cart) {
                 $woocommerce->cart->empty_cart();
@@ -207,11 +213,8 @@ class PaymentNotification
                 $order->add_order_note("Wallid paid webhook received without transaction reference.", 0);
             }
 
-            wallid_log('Wallid webhook: Payment completed — order=' . $orderId . ', reference=' . ($reference ?? 'none'), 'debug');
         }
         if ($status == 'failed') {
-            $order->add_order_note("WooCommerce Default Order ID {$orderId}", 0);
-            $order->add_order_note("WooCommerce Order Number (Wallid Reference): {$order_number}", 0);
             $order->add_order_note("The payment has been failed", 0);
 
             if (isset($data['reference'])) {
@@ -222,7 +225,6 @@ class PaymentNotification
 
             $order->cancel_order();
 
-            wallid_log('Wallid webhook: Payment failed — order=' . $orderId, 'debug');
         }
 
         self::sendJsonResponse(200, [
@@ -252,12 +254,12 @@ class PaymentNotification
             }
         }
 
-        if (empty($signature_header)) {
+        if (!is_string($signature_header) || empty($signature_header)) {
             wallid_log('Wallid webhook: Signature header missing', 'warning');
             return false;
         }
 
-        if (empty($terminal_secret)) {
+        if (!is_string($terminal_secret) || empty($terminal_secret)) {
             wallid_log('Wallid webhook: Terminal secret not configured', 'error');
             return false;
         }

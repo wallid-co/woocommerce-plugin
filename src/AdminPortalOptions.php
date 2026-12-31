@@ -31,21 +31,15 @@ class AdminPortalOptions
                 'default' => 'Pay securely with your bank app — no card needed',
             ),
             'webmcp_preview' => array(
-                'title' => 'WebMCP preview',
+                'title' => 'WebMCP',
                 'type' => 'checkbox',
-                'label' => 'Allow a browser assistant to read the checkout total and Wallid availability (staging preview)',
+                'label' => 'Allow a browser assistant to read the checkout total and Wallid availability',
                 'default' => 'no',
             ),
             'webmcp_orders' => array(
                 'title' => 'WebMCP orders',
                 'type' => 'checkbox',
-                'label' => 'Allow a browser assistant to submit WooCommerce orders with Wallid (requires WebMCP preview)',
-                'default' => 'no',
-            ),
-            'webmcp_diagnostics' => array(
-                'title' => 'WebMCP diagnostics',
-                'type' => 'checkbox',
-                'label' => 'Show tool registration and calls to all checkout visitors (staging only, requires WebMCP preview)',
+                'label' => 'Allow a browser assistant to submit WooCommerce orders with Wallid (requires WebMCP)',
                 'default' => 'no',
             ),
             'terminal_id' => array(
@@ -57,8 +51,8 @@ class AdminPortalOptions
             ),
             'terminal_secret' => array(
                 'title' => 'Secret',
-                'type' => 'text',
-                'description' => 'Enter the Secret here.',
+                'type' => 'password',
+                'description' => 'Leave blank to keep the saved secret.',
                 'default' => '',
                 'desc_tip' => true,
             ),

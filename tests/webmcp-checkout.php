@@ -6,6 +6,9 @@ require_once __DIR__ . '/../src/AdminPortalOptions.php';
 use WallidCommerceGateway\WebMcpCheckout;
 use WallidCommerceGateway\AdminPortalOptions;
 function check($value, $message) { if (!$value) { throw new RuntimeException($message); } }
+function rest_url($path){return 'https://store/'.$path;}
+function wp_json_encode($v,$flags){return json_encode($v,$flags);}
+function current_user_can($permission){return true;}
 $settings = [];
 $actions = [];
 $scripts = [];
@@ -34,19 +37,16 @@ check(isset($actions['wp_enqueue_scripts'], $actions['woocommerce_review_order_a
 $checkout = false; WebMcpCheckout::enqueue(); $checkout = true; $endpoint = true; WebMcpCheckout::enqueue();
 check(!$scripts, 'no scripts on other pages or order endpoints');
 $endpoint = false; WebMcpCheckout::enqueue(); check(count($scripts) === 1 && $scripts[0][1] === 'assets/js/wallid-webmcp.js', 'script on checkout');
-$wc = (object) ['cart' => new class { public function get_total($context) { check($context === 'edit', 'raw total'); return '0.6'; } }];
+$wc = (object) ['cart' => new class { public function needs_shipping(){return false;}
+public function get_applied_coupons(){return [];}
+public function get_fees(){return [];}
+public function get_cart(){return [['product_id'=>61,'variation_id'=>0,'quantity'=>1]];}
+public function get_total($context) { check($context === 'edit', 'raw total'); return '0.6'; } }];
 ob_start(); WebMcpCheckout::classic_snapshot(); $marker = ob_get_clean();
 check($marker === '<span hidden data-wallid-quote data-total="0.60" data-currency="GBP"></span>', 'only total and currency in classic fragment');
 check(AdminPortalOptions::get()['webmcp_orders']['default'] === 'no' && !$inline, 'read-only stores must stay read-only');
 $settings['webmcp_orders'] = 'yes';
 WebMcpCheckout::enqueue();
-check($inline === [['wallid-webmcp-checkout', 'window.wallidWebMcpOrders = true;', 'before']], 'order tool must be opt-in');
-check(AdminPortalOptions::get()['webmcp_diagnostics']['default'] === 'no' && !isset($actions['wp_footer']), 'diagnostics must be opt-in');
-$settings['webmcp_diagnostics'] = 'yes';
-$endpoint = true; WebMcpCheckout::enqueue();
-check(!isset($actions['wp_footer']), 'no panel on order endpoint');
-$endpoint = false; WebMcpCheckout::enqueue();
-ob_start(); call_user_func($actions['wp_footer']); $panel = ob_get_clean();
-check(strpos($panel, 'wallid-diagnostics') !== false && strpos($panel, 'wallid_place_order') !== false, 'diagnostic markup');
-check($styles[0][1] === 'assets/css/webmcp-diagnostics.css', 'diagnostic styles');
-echo "PHP: preview gates, diagnostics, orders and classic quote OK\n";
+check(strpos($inline[0][1],'window.wallidWebMcpOrders = true;') === 0 && strpos($inline[0][1], 'checkout-sessions') !== false, 'order tool must be opt-in');
+check(!isset(AdminPortalOptions::get()['webmcp_diagnostics']) && !isset($actions['wp_footer']), 'no diagnostic controls');
+echo "PHP checkout gates and classic quote OK\n";
